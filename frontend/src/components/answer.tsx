@@ -1,6 +1,9 @@
+import { Children, type ReactNode } from "react"
+import { ThumbsDown, ThumbsUp } from "lucide-react"
 import { Streamdown } from "streamdown"
 
-import type { Source } from "@/api/queries"
+import { useFeedback, type Message, type Source } from "@/api/queries"
+import { Preview } from "@/components/preview"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -8,48 +11,116 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 
-/** The sources an answer was built from, folded away until asked for. */
-export function Sources({
-  sources,
-  names,
-}: {
-  sources: Source[]
-  names: Map<string, string>
-}) {
-  if (sources.length === 0) return null
+type Evidence = { sources: Source[]; names: Map<string, string> }
+
+/** Use the exact version when the project list has loaded. */
+function title(source: Source, names: Map<string, string>) {
+  return names.get(source.document_id) ?? source.document_name ?? "Document"
+}
+
+/** Show every retrieved passage, including those the model did not cite. */
+export function Sources({ sources, names, content }: Evidence & { content: string }) {
+  if (!sources.length) return null
   return (
     <Collapsible>
       <CollapsibleTrigger
         render={<Button variant="ghost" size="xs" className="text-muted-foreground" />}
       >
-        {sources.length} {sources.length === 1 ? "source" : "sources"}
+        Inspect retrieval · {sources.length} {sources.length === 1 ? "passage" : "passages"}
       </CollapsibleTrigger>
       <CollapsibleContent className="mt-1 flex flex-col gap-2">
-        {sources.map((source, position) => (
-          <figure
-            key={`${source.chunk_id}-${position}`}
-            className="rounded-lg border bg-card px-3 py-2 text-xs"
-          >
-            <figcaption className="font-medium">
-              {source.document_name ?? names.get(source.document_id) ?? "Document"}
-              {source.section ? ` — ${source.section}` : ""}
-              {source.page !== null && source.page !== undefined ? ` — page ${source.page}` : ""}
-            </figcaption>
-            <blockquote className="mt-1 text-muted-foreground">{source.snippet}</blockquote>
-          </figure>
-        ))}
+        {sources.map((source) => {
+          const name = title(source, names)
+          const label = source.number ? `【${source.number}】` : ""
+          return (
+            <figure key={source.chunk_id} className="rounded-lg border bg-card px-3 py-2 text-xs">
+              <figcaption>
+                <Preview id={source.document_id} title={name} chunk={source.chunk_id}>
+                  {label} {name}
+                  {source.section && ` — ${source.section}`}
+                  {source.page != null && ` — page ${source.page}`}
+                </Preview>
+              </figcaption>
+              <blockquote className="my-1 text-muted-foreground">{source.snippet}</blockquote>
+              {label && (
+                <p className="tabular-nums">
+                  {content.includes(label) ? "Cited" : "Retrieved only"}
+                  {source.rank != null && ` · Search #${source.rank} → Reranked #${source.number}`}
+                  {source.score != null && ` · Score ${source.score.toFixed(2)}`}
+                </p>
+              )}
+            </figure>
+          )
+        })}
       </CollapsibleContent>
     </Collapsible>
   )
 }
 
-/** Markdown that renders correctly while it is still half-written. */
-export function Answer({ content }: { content: string }) {
+/** Resolve markers only against this reply's sources, outside code and links. */
+export function Answer({ content, names, sources }: Evidence & { content: string }) {
+  function cite(children: ReactNode) {
+    return Children.map(children, (child) => {
+      if (typeof child !== "string") return child
+      return child.split(/(【[0-9]+】)/).map((part, index) => {
+        if (index % 2 === 0) return part
+        const source = sources.find((item) => part === `【${item.number}】`)
+        if (!source) return part
+        return (
+          <Preview
+            key={index}
+            id={source.document_id}
+            title={title(source, names)}
+            chunk={source.chunk_id}
+          >
+            <sup className="rounded bg-muted px-1 text-xs">{source.number}</sup>
+          </Preview>
+        )
+      })
+    })
+  }
+
   return (
-    // Images are dropped: the answer is model output over uploaded documents, and an injected
-    // ![](https://…?q=secret) would be fetched by the browser without a click.
-    <Streamdown mode="streaming" className="space-y-3" components={{ img: () => null }}>
+    <Streamdown
+      mode="streaming"
+      className="space-y-3"
+      components={{
+        // Remote images in model output could leak document content without a click.
+        img: () => null,
+        p: ({ children }) => <p>{cite(children)}</p>,
+        li: ({ children }) => <li>{cite(children)}</li>,
+        td: ({ children }) => <td className="border p-2">{cite(children)}</td>,
+      }}
+    >
       {content}
     </Streamdown>
+  )
+}
+
+/** Click the selected rating again to clear it. */
+export function Feedback({ thread, reply }: { thread: string; reply: Message }) {
+  const vote = useFeedback(thread, reply.id)
+  return (
+    <div className="flex items-center gap-1 text-muted-foreground">
+      {[true, false].map((helpful) => {
+        const selected = reply.helpful === helpful
+        const label = helpful ? "Helpful" : "Not helpful"
+        return (
+          <Button
+            key={label}
+            aria-label={label}
+            aria-pressed={selected}
+            title={label}
+            variant={selected ? "secondary" : "ghost"}
+            size="icon-xs"
+            disabled={vote.isPending}
+            onClick={() => vote.mutate(selected ? null : helpful)}
+          >
+            {helpful ? <ThumbsUp /> : <ThumbsDown />}
+          </Button>
+        )
+      })}
+      {vote.error && <span role="alert" className="text-xs">Could not save rating</span>}
+    </div>
   )
 }

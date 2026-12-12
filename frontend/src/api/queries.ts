@@ -54,13 +54,14 @@ export function useDocuments(projectid: string) {
   })
 }
 
-export function useUpload(projectid: string) {
+export function useUpload(projectid: string, previous?: string) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (file: File) => {
       const form = new FormData()
       form.append("file", file)
-      return api<Doc>(`/projects/${projectid}/documents`, { method: "POST", body: form })
+      const query = previous ? `?previous=${previous}` : ""
+      return api<Doc>(`/projects/${projectid}/documents${query}`, { method: "POST", body: form })
     },
     onSuccess: () => client.invalidateQueries({ queryKey: ["documents", projectid] }),
   })
@@ -71,7 +72,43 @@ export function useDeleteDocument(projectid: string) {
   return useMutation({
     mutationFn: (documentid: string) =>
       api<void>(`/documents/${documentid}`, { method: "DELETE" }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["documents", projectid] }),
+    onSuccess: (_, id) => {
+      client.removeQueries({ queryKey: ["preview", id] })
+      client.removeQueries({ queryKey: ["conversation"], type: "inactive" })
+      return client.invalidateQueries({ queryKey: ["documents", projectid] })
+    },
+  })
+}
+
+/** Fetch just the selected passage, by chunk id or reading order. */
+export function usePreview(id: string, page: string | number) {
+  const query = typeof page === "number" ? `position=${page}` : `chunk=${encodeURIComponent(page)}`
+  return useQuery({
+    queryKey: ["preview", id, page],
+    queryFn: () => api<Schemas["Passage"]>(`/documents/${id}/preview?${query}`),
+    retry: false,
+  })
+}
+
+/** Update the cached answer only after the server accepts the vote. */
+export function useFeedback(thread: string, id: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (helpful: boolean | null) =>
+      api<void>(`/conversations/${thread}/messages/${id}/feedback`, {
+        method: "PUT",
+        body: JSON.stringify({ helpful }),
+      }),
+    onSuccess: (_, helpful) => {
+      client.setQueryData<Conversation>(["conversation", thread], (current) =>
+        current && {
+          ...current,
+          messages: current.messages.map((message) =>
+            message.id === id ? { ...message, helpful } : message,
+          ),
+        },
+      )
+    },
   })
 }
 
@@ -87,7 +124,7 @@ export function useConversation(conversationid: string | undefined) {
     queryKey: ["conversation", conversationid],
     queryFn: () => api<Conversation>(`/conversations/${conversationid}`),
     enabled: conversationid !== undefined,
-    // Append-only, and this app writes every append into the cache itself.
+    // Completed exchanges and feedback are written through to this cache.
     staleTime: Infinity,
   })
 }

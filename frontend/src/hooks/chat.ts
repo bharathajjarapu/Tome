@@ -1,124 +1,81 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 
-import { post } from "@/api/client"
-import type { Conversation, Source } from "@/api/queries"
+import { post, type Schemas } from "@/api/client"
+import type { Conversation, Message, Source } from "@/api/queries"
 import { sse } from "@/api/stream"
 
-export type Turn = {
-  id: string
-  role: "user" | "assistant"
-  content: string
-  citations: Source[]
-}
-
-type Started = { conversation_id: string; message_id: string }
-
-export function toturns(conversation: Conversation): Turn[] {
-  return conversation.messages.map((message) => ({
-    id: message.id,
-    role: message.role,
-    content: message.content,
-    citations: message.citations,
-  }))
-}
-
-function reason(failure: unknown): string {
-  return failure instanceof Error ? failure.message : "The answer could not be streamed"
-}
-
-/**
- * One question: store it, stream the answer into the transcript, keep the citations it cites.
- * Nothing is refetched at the end — the finished thread is written straight into the cache.
- */
+/** Keep only the in-flight exchange outside the saved conversation. */
 export function useChat(
   projectid: string,
   conversationid: string | undefined,
-  initial: Turn[],
   onstarted: (conversationid: string) => void,
 ) {
   const client = useQueryClient()
-  const [turns, setturns] = useState(initial)
-  const [streaming, setstreaming] = useState(false)
-  const [error, seterror] = useState<string | null>(null)
-  // The transcript is read back inside the stream loop, where state would be a stale closure.
-  const latest = useRef(initial)
-  const thread = useRef(conversationid)
+  const [pending, setPending] = useState<Message[]>([])
+  const [error, setError] = useState<string | null>(null)
   const inflight = useRef<AbortController | null>(null)
 
-  // Leaving the page must not leave a stream running against a component that is gone.
   useEffect(() => () => inflight.current?.abort(), [])
-
-  const update = useCallback((change: (turns: Turn[]) => Turn[]) => {
-    latest.current = change(latest.current)
-    setturns(latest.current)
-  }, [])
 
   const ask = useCallback(
     async (question: string) => {
-      seterror(null)
-      const answerid = crypto.randomUUID()
-      update((current) => [
-        ...current,
-        { id: crypto.randomUUID(), role: "user", content: question, citations: [] },
-        { id: answerid, role: "assistant", content: "", citations: [] },
-      ])
-      const patch = (change: (turn: Turn) => Turn) =>
-        update((current) => current.map((turn) => (turn.id === answerid ? change(turn) : turn)))
-
+      setError(null)
+      const prompt: Message = { id: "prompt", role: "user", content: question, citations: [] }
+      let reply: Message = { id: "reply", role: "assistant", content: "", citations: [] }
+      setPending([prompt, reply])
       const controller = new AbortController()
       inflight.current = controller
-      setstreaming(true)
+      let thread = conversationid
       try {
-        const started = await post<Started>(`/projects/${projectid}/chat`, {
+        const started = await post<Schemas["ChatOut"]>(`/projects/${projectid}/chat`, {
           question,
-          conversation_id: thread.current ?? null,
+          conversation_id: thread ?? null,
         })
-        const isnew = thread.current === undefined
-        thread.current = started.conversation_id
-        let ended = false
+        thread = started.conversation_id
+        let saved: string | undefined
         for await (const frame of sse(
           `/projects/${projectid}/chat/stream?message_id=${started.message_id}`,
           controller.signal,
         )) {
           const data: unknown = JSON.parse(frame.data)
           if (frame.event === "token") {
-            const { text } = data as { text: string }
-            patch((turn) => ({ ...turn, content: turn.content + text }))
+            reply = { ...reply, content: reply.content + (data as { text: string }).text }
           } else if (frame.event === "citation") {
-            patch((turn) => ({ ...turn, citations: [...turn.citations, data as Source] }))
+            reply = { ...reply, citations: [...reply.citations, data as Source] }
           } else if (frame.event === "error") {
             throw new Error((data as { detail?: string }).detail || "The answer could not be generated")
           } else if (frame.event === "message_end") {
-            ended = true
+            saved = (data as { message_id: string }).message_id
           }
+          setPending([prompt, reply])
         }
-        // A stream that simply stops is a failure, not a short answer.
-        if (!ended) throw new Error("The answer ended before it was finished")
+        if (!saved) throw new Error("The answer ended before it was finished")
 
-        client.setQueryData<Conversation>(["conversation", started.conversation_id], {
+        const answer = { ...reply, id: saved }
+        client.setQueryData<Conversation>(["conversation", thread], (current) => ({
           id: started.conversation_id,
           project_id: projectid,
-          messages: latest.current.map((turn) => ({
-            id: turn.id,
-            role: turn.role,
-            content: turn.content,
-            citations: turn.citations,
-          })),
-        })
-        if (isnew) client.invalidateQueries({ queryKey: ["conversations", projectid] })
-        onstarted(started.conversation_id)
+          messages: [
+            ...(current?.messages ?? []),
+            { ...prompt, id: started.message_id },
+            answer,
+          ],
+        }))
+        if (!conversationid) client.invalidateQueries({ queryKey: ["conversations", projectid] })
+        onstarted(thread)
       } catch (failure) {
-        if (!controller.signal.aborted) seterror(reason(failure))
-        // The question may already be stored; let the next read show it.
-        if (thread.current) client.invalidateQueries({ queryKey: ["conversation", thread.current] })
+        if (!controller.signal.aborted) {
+          setError(failure instanceof Error ? failure.message : "The answer could not be streamed")
+        }
+        if (thread) client.invalidateQueries({ queryKey: ["conversation", thread] })
         client.invalidateQueries({ queryKey: ["conversations", projectid] })
       } finally {
-        setstreaming(false)
+        setPending([])
       }
     },
-    [client, onstarted, projectid, update],
+    [client, conversationid, onstarted, projectid],
   )
 
-  return { turns, streaming, error, ask }
+  return { pending, error, ask }
 }

@@ -2,9 +2,9 @@ import { useCallback, useMemo } from "react"
 import { MessagesSquare } from "lucide-react"
 import { useNavigate, useParams } from "react-router"
 
-import { indexing, useConversation, useDocuments, useUpload } from "@/api/queries"
-import { toturns, useChat, type Turn } from "@/hooks/chat"
-import { Answer, Sources } from "@/components/answer"
+import { indexing, useConversation, useDocuments, useUpload, type Message as Turn } from "@/api/queries"
+import { useChat } from "@/hooks/chat"
+import { Answer, Feedback, Sources } from "@/components/answer"
 import { Prompt } from "@/components/prompt"
 import { Failed, Loading } from "@/components/states"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
@@ -45,7 +45,7 @@ export function Chat() {
       key={conversationid ?? "new"}
       projectid={projectid}
       conversationid={conversationid}
-      initial={stored.data ? toturns(stored.data) : []}
+      saved={stored.data?.messages ?? []}
     />
   )
 }
@@ -53,11 +53,11 @@ export function Chat() {
 function Thread({
   projectid,
   conversationid,
-  initial,
+  saved,
 }: {
   projectid: string
   conversationid: string | undefined
-  initial: Turn[]
+  saved: Turn[]
 }) {
   const navigate = useNavigate()
   const docs = useDocuments(projectid)
@@ -66,11 +66,13 @@ function Thread({
     (id: string) => navigate(`/projects/${projectid}/c/${id}`, { replace: true }),
     [navigate, projectid],
   )
-  const { turns, streaming, error, ask } = useChat(projectid, conversationid, initial, started)
+  const { pending, error, ask } = useChat(projectid, conversationid, started)
+  const turns = [...saved, ...pending]
+  const streaming = pending.length > 0
 
   // Stored citations carry a document id; the live ones carry the name. This covers both.
   const names = useMemo(
-    () => new Map(docs.data?.map((doc) => [doc.id, doc.filename])),
+    () => new Map(docs.data?.map((doc) => [doc.id, `${doc.filename} · v${doc.version}`])),
     [docs.data],
   )
   const queued = docs.data?.filter(indexing).length
@@ -96,7 +98,7 @@ function Thread({
                   </EmptyHeader>
                 </Empty>
               )}
-              {turns.map((turn) => (
+              {turns.map((turn, index) => (
                 <MessageScrollerItem key={turn.id} messageId={turn.id}>
                   <Message align={turn.role === "user" ? "end" : "start"}>
                     <MessageContent>
@@ -108,7 +110,7 @@ function Thread({
                           {turn.role === "user" ? (
                             turn.content
                           ) : turn.content ? (
-                            <Answer content={turn.content} />
+                            <Answer content={turn.content} sources={turn.citations} names={names} />
                           ) : (
                             streaming && (
                               <Marker>
@@ -122,7 +124,12 @@ function Thread({
                         </BubbleContent>
                       </Bubble>
                       {turn.role === "assistant" && (
-                        <Sources sources={turn.citations} names={names} />
+                        <>
+                          <Sources content={turn.content} sources={turn.citations} names={names} />
+                          {conversationid && index < saved.length && (
+                            <Feedback thread={conversationid} reply={turn} />
+                          )}
+                        </>
                       )}
                     </MessageContent>
                   </Message>

@@ -1,4 +1,4 @@
-import { useRef } from "react"
+import { useRef, useState } from "react"
 import { Upload } from "lucide-react"
 import { useParams } from "react-router"
 
@@ -17,14 +17,21 @@ import {
 export function DocumentsPage() {
   const { projectid = "" } = useParams()
   const docs = useDocuments(projectid)
-  const upload = useUpload(projectid)
+  const [previous, setPrevious] = useState<string>()
+  const upload = useUpload(projectid, previous)
   const picker = useRef<HTMLInputElement>(null)
+
+  /** Reuse the upload picker for a new file or a selected version history. */
+  function choose(id?: string) {
+    setPrevious(id)
+    picker.current?.click()
+  }
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 overflow-y-auto p-6">
       <div className="flex items-center justify-between">
         <h1 className="text-lg font-medium">Documents</h1>
-        <Button disabled={upload.isPending} onClick={() => picker.current?.click()}>
+        <Button disabled={upload.isPending} onClick={() => choose()}>
           <Upload /> Upload
         </Button>
         <input
@@ -58,7 +65,9 @@ export function DocumentsPage() {
           </EmptyHeader>
         </Empty>
       ) : (
-        docs.data && <Documents projectid={projectid} docs={docs.data} />
+        docs.data && (
+          <Documents projectid={projectid} docs={docs.data} choose={choose} busy={upload.isPending} />
+        )
       )}
     </main>
   )

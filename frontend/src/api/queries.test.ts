@@ -6,6 +6,8 @@ const NOW = Date.parse("2026-09-10T12:00:00Z")
 
 const doc = (state: Doc["state"], secondsAgo: number): Doc => ({
   id: "d",
+  series: "guide",
+  version: 1,
   filename: "book.epub",
   state,
   error: null,

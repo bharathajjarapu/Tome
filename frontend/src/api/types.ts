@@ -100,7 +100,10 @@ export interface paths {
         /** Index */
         get: operations["index_projects__project_id__documents_get"];
         put?: never;
-        /** Upload */
+        /**
+         * Upload
+         * @description Queue a new document or a revision of one in this project.
+         */
         post: operations["upload_projects__project_id__documents_post"];
         delete?: never;
         options?: never;
@@ -117,6 +120,26 @@ export interface paths {
         };
         /** Read Status */
         get: operations["read_status_documents__document_id__status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview
+         * @description Read a single indexed passage by citation or position.
+         */
+        get: operations["preview_documents__document_id__preview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -219,6 +242,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{conversation_id}/messages/{message_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Feedback
+         * @description Set or clear the owner's rating on an assistant reply.
+         */
+        put: operations["feedback_conversations__conversation_id__messages__message_id__feedback_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -263,6 +306,12 @@ export interface components {
             section?: string | null;
             /** Snippet */
             snippet: string;
+            /** Number */
+            number?: number | null;
+            /** Rank */
+            rank?: number | null;
+            /** Score */
+            score?: number | null;
         };
         /** ConversationOut */
         ConversationOut: {
@@ -314,6 +363,13 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Series
+             * Format: uuid
+             */
+            series: string;
+            /** Version */
+            version: number;
             /** Filename */
             filename: string;
             state: components["schemas"]["State"];
@@ -324,6 +380,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** Feedback */
+        Feedback: {
+            /** Helpful */
+            helpful: boolean | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -340,11 +401,26 @@ export interface components {
             role: components["schemas"]["Role"];
             /** Content */
             content: string;
+            /** Helpful */
+            helpful?: boolean | null;
             /**
              * Citations
              * @default []
              */
             citations: components["schemas"]["CitationOut"][];
+        };
+        /** Passage */
+        Passage: {
+            /** Chunk Id */
+            chunk_id: string;
+            /** Section */
+            section: string;
+            /** Text */
+            text: string;
+            /** Position */
+            position: number | null;
+            /** Total */
+            total: number | null;
         };
         /** ProjectIn */
         ProjectIn: {
@@ -626,7 +702,9 @@ export interface operations {
     };
     upload_projects__project_id__documents_post: {
         parameters: {
-            query?: never;
+            query?: {
+                previous?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -677,6 +755,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_documents__document_id__preview_get: {
+        parameters: {
+            query?: {
+                position?: number;
+                chunk?: string | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passage"];
                 };
             };
             /** @description Validation Error */
@@ -837,6 +949,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ConversationOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    feedback_conversations__conversation_id__messages__message_id__feedback_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Feedback"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
