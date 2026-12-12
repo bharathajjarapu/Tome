@@ -24,8 +24,8 @@ jobs:
         image: qdrant/qdrant:v1.19.0
         ports: ["6333:6333"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --frozen --python 3.12
       - run: uv run --frozen ruff check .
       - run: uv run --frozen mypy tome
@@ -41,11 +41,11 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
         with:
           version: 11
       - run: pnpm install --frozen-lockfile

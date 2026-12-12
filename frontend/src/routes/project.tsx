@@ -2,7 +2,7 @@ import { ArrowLeft, FileText, MessageSquarePlus } from "lucide-react"
 import { Link, NavLink, Outlet, useParams } from "react-router"
 
 import { useConversations, useProject } from "@/api/queries"
-import { useAuth } from "@/auth"
+import { signout } from "@/api/token"
 import { Failed, Loading } from "@/components/states"
 import { Button } from "@/components/ui/button"
 import {
@@ -25,7 +25,6 @@ export function Project() {
   const { projectid = "" } = useParams()
   const project = useProject(projectid)
   const conversations = useConversations(projectid)
-  const { signout } = useAuth()
 
   if (project.isPending) return <Loading label="Loading project" />
   if (project.error)

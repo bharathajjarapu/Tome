@@ -3,7 +3,7 @@ import { useNavigate } from "react-router"
 
 import { ApiError, post } from "@/api/client"
 import type { Schemas } from "@/api/client"
-import { useAuth } from "@/auth"
+import { settoken } from "@/api/token"
 import { Failed } from "@/components/states"
 import { Button } from "@/components/ui/button"
 import {
@@ -18,7 +18,6 @@ import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 
 export function Login() {
-  const { signin } = useAuth()
   const navigate = useNavigate()
   const [registering, setregistering] = useState(false)
   const [email, setemail] = useState("")
@@ -34,7 +33,7 @@ export function Login() {
       const credentials = { email, password }
       if (registering) await post<Schemas["UserOut"]>("/auth/register", credentials)
       const { access_token } = await post<Schemas["TokenOut"]>("/auth/login", credentials)
-      signin(access_token)
+      settoken(access_token)
       navigate("/", { replace: true })
     } catch (error) {
       setfailure(error instanceof ApiError ? error : new ApiError(0, "network", "Cannot reach the server"))

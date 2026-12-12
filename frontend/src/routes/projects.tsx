@@ -3,7 +3,7 @@ import { FolderOpen, Plus } from "lucide-react"
 import { Link, useNavigate } from "react-router"
 
 import { useCreateProject, useProjects } from "@/api/queries"
-import { useAuth } from "@/auth"
+import { signout } from "@/api/token"
 import { Failed, Loading } from "@/components/states"
 import { Button } from "@/components/ui/button"
 import { Card, CardHeader, CardTitle } from "@/components/ui/card"
@@ -19,7 +19,6 @@ import { Input } from "@/components/ui/input"
 export function Projects() {
   const projects = useProjects()
   const create = useCreateProject()
-  const { signout } = useAuth()
   const navigate = useNavigate()
   const [name, setname] = useState("")
 

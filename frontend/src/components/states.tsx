@@ -1,4 +1,3 @@
-import { ApiError } from "@/api/client"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
 
@@ -14,16 +13,12 @@ export function Loading({ label }: { label: string }) {
   )
 }
 
-export function say(failure: unknown): string {
-  if (failure instanceof ApiError) return failure.message
-  return failure instanceof Error ? failure.message : "Something went wrong"
-}
-
 export function Failed({ title, failure }: { title: string; failure: unknown }) {
+  const message = failure instanceof Error ? failure.message : "Something went wrong"
   return (
     <Alert variant="destructive" role="alert">
       <AlertTitle>{title}</AlertTitle>
-      <AlertDescription>{say(failure)}</AlertDescription>
+      <AlertDescription>{message}</AlertDescription>
     </Alert>
   )
 }
