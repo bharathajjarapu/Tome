@@ -109,12 +109,15 @@ uv sync
 cp .env.example .env
 ```
 
-Fill in the model and API key. Generate a signing secret with `openssl rand -hex 32` and
-paste its output into `JWT_SECRET` in `.env`. The signing key must be at least 32 bytes.
+Generate a signing secret with `openssl rand -hex 32` and paste it into `JWT_SECRET` in
+`.env`. The signing key must be at least 32 bytes. For local development, keep the three
+provider settings in `backend/.env.local`. They override `.env` when launched from `backend`.
+Exported environment variables take precedence. Docker Compose reads `backend/.env`.
 
 ```
-LLM_API_KEY=sk-...
+LLM_BASE_URL=https://api.openai.com/v1
 LLM_MODEL=gpt-4o-mini
+LLM_API_KEY=sk-...
 ```
 
 Start Postgres and Qdrant from the repository root, then create the schema:
@@ -213,17 +216,65 @@ TEST_DATABASE_URL=postgresql+psycopg://tome:tome@localhost:5432/tome_test \
 TEST_QDRANT_URL=http://localhost:6333 uv run pytest
 ```
 
-Retrieval quality has its own suite, kept out of the default run because it downloads three
-papers and embeds them. It scores hit rate, MRR and NDCG over a question set whose correct
-source document is known, before and after reranking:
+### Evaluation
+
+Run from `backend` with Python 3.12. Both retrieval benchmarks run without a chat provider.
+The first run downloads the models and checks the SHA-256 digest of each corpus file.
 
 ```bash
-uv run pytest -m eval -s            # both suites
-uv run pytest -m eval -s -k beir    # just the public benchmark
+uv sync --frozen --python 3.12
+uv run --frozen pytest -m eval -s              # both suites
+uv run --frozen pytest -m eval -s -k papers    # three research papers
+uv run --frozen pytest -m eval -s -k scifact   # BEIR subset
 ```
 
-Two suites: our own questions over three papers, and a slice of SciFact from BEIR. Both cache
-their corpus under `.eval-cache/`, which is not tracked.
+The manual [Benchmarks workflow](../.github/workflows/benchmarks.yml) runs the same suites
+on separate runners. Each saves the labels, ranked passages, metrics and timings per query in
+`.eval-cache/papers.json` or `.eval-cache/scifact.json` and uploads that file as an artifact.
+See the [results and methodology](../README.md#evaluation).
+
+#### Retrieval
+
+- **Papers** uses 18 questions over *Attention Is All You Need*, *BERT* and *Retrieval-Augmented
+  Generation*. The [labels](tests/eval/corpus.py) identify passages by filename and one-based
+  position. The suite checks the parsed splits as well as the PDF files. A changed parser or
+  chunk size requires reviewing the labels again. The labels may miss other valid passages.
+- **SciFact** uses the first 50 queries with positive judgments in BEIR's test relevance file.
+  The first 800 abstracts plus all missing positives give 845 abstracts. A hit here means
+  finding a relevant abstract within six passage slots. This subset has fewer distractors
+  than the full benchmark.
+
+Each test builds a separate in-memory Qdrant collection. Each search retrieves up to 30
+candidates. The reranker uses the same hybrid candidates, and all four methods are scored
+at six. Duplicate hits consume slots but earn credit only once. Hit rate counts questions
+with any match. Precision divides matches by six and recall divides by the number of labeled
+items. MRR rewards the first match. Binary nDCG rewards ranking all matches near the top.
+Each metric is averaged over queries.
+
+Timing starts after a warm-up query and excludes indexing and answer generation. Reranked
+latency includes hybrid search. The nearest-rank p95 for 18 questions is the slowest query,
+so compare quality first and repeat measurements on your target hardware.
+
+#### Answers
+
+The [answer cases](tests/eval/answers.py) cover policy lookup, paraphrases, identifiers,
+tables, two-document questions, follow-ups, missing information and conflicting text.
+The default tests validate all 200 labels against the actual chunker without calling a model.
+For a paid run, set the three provider fields in `.env.local` and explicitly enable live requests.
+
+```bash
+TOME_LIVE=1 uv run --frozen pytest -m live -s
+```
+
+The default edition, Juniper, sends 20 questions plus two follow-up rewrites using synthetic
+uploads in isolated test stores. Choose a development edition with `TOME_EDITION=Aster`.
+Inspect model replies and source IDs in `.eval-cache/Juniper.json` after the default run.
+The system prompt requests one value per line in order, or `UNKNOWN` for missing information.
+The grader ignores case and simple formatting. It checks each marker against the labeled
+passage for the exact value on that line. Time to first token includes any follow-up rewrite,
+retrieval and the provider request. Free-form claims still need human review.
+
+### Changing models
 
 Changing the embedding model leaves every stored vector stale and the wrong width. Drop the
 collection and upload the documents again:
