@@ -121,7 +121,7 @@ a minute. These results depend on the provider and the constrained answer format
 
 Generate `JWT_SECRET` with `openssl rand -hex 32`. For existing Qdrant 1.12 volumes, back up
 first and [upgrade one minor version at a time](https://qdrant.tech/documentation/faq/qdrant-fundamentals/#do-you-guarantee-compatibility-across-versions)
-before starting the 1.19 image.
+before starting the 1.20 image.
 
 Everything in containers, served on http://localhost:8080:
 

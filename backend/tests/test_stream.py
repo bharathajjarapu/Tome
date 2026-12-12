@@ -4,6 +4,7 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from llama_index.core.base.llms.types import LLMMetadata
@@ -123,6 +124,32 @@ def test_a_generation_failure_ends_with_an_error_event(
 
     assert events(body) == ["message_start", "error"]
     assert "upstream" not in body
+    assert db.scalar(select(Answer)) is None
+
+
+@pytest.mark.parametrize("failure", ["busy", "timeout"])
+def test_provider(
+    client: TestClient, signup: Callable[..., Account], db: Session, monkeypatch, failure: str
+) -> None:
+    """A transient error makes one request, releases the claim and hides provider details."""
+    calls = 0
+
+    def reject(request):
+        nonlocal calls
+        calls += 1
+        if failure == "timeout":
+            raise httpx.ReadTimeout("private", request=request)
+        return httpx.Response(429, json={"error": {"message": "private"}})
+
+    model = ragchat.llm().model_copy()
+    with httpx.Client(transport=httpx.MockTransport(reject)) as http:
+        model._http_client = http
+        monkeypatch.setattr(ragchat, "llm", lambda: model)
+        owner = signup()
+        body = stream(client, owner, seed(client, owner), "How long are logs kept?")
+    assert calls == 1
+    assert "private" not in body
+    assert ("busy" if failure == "busy" else "too long") in data(body, "error")[0]
     assert db.scalar(select(Answer)) is None
 
 

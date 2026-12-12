@@ -53,7 +53,7 @@ def stream(
         context_prompt=prompts.CONTEXT,
         chat_history=history,
     )
-    # LlamaIndex 0.14.24 buffers deltas in Refine. Recheck both helpers on upgrades.
+    # LlamaIndex buffers deltas in Refine. Recheck both helpers on upgrades.
     synthesis, _, nodes = engine._run_c3(question, streaming=True)
     passages = [hit.node.get_content(MetadataMode.LLM) for hit in nodes]
     chunks = synthesis._make_compact_text_chunks(question, passages) if passages else []

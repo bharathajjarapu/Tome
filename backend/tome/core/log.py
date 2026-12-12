@@ -10,3 +10,4 @@ def setup(level: int = logging.INFO) -> None:
     logging.basicConfig(level=level, format=FORMAT)
     logging.getLogger("llama_index.core.chat_engine.condense_plus_context").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpx2").setLevel(logging.WARNING)

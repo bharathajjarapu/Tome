@@ -9,6 +9,7 @@ from time import perf_counter
 
 from llama_index.core.base.llms.types import ChatMessage
 from llama_index.core.schema import NodeWithScore
+from openai import APITimeoutError, RateLimitError
 from sqlalchemy import ColumnElement, and_, delete, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -132,6 +133,12 @@ def events(
             yield frame("token", {"text": token})
         stored = persist(pending, question.conversation_id, answer, sources, reply)
         yield frame("message_end", {"message_id": str(stored)})
+    except RateLimitError:
+        log.warning("provider rate limit for message %s", question.id)
+        yield frame("error", {"detail": "The model is busy. Wait a moment and try again."})
+    except APITimeoutError:
+        log.warning("provider timeout for message %s", question.id)
+        yield frame("error", {"detail": "The model took too long to respond. Please try again."})
     except Exception:
         log.exception("streaming failed for message %s", question.id)
         yield frame("error", {"detail": "The answer could not be generated"})

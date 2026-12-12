@@ -141,7 +141,7 @@ With Podman and no compose plugin, the same two services:
 ```bash
 podman run -d --name tome-postgres -p 5432:5432 \
   -e POSTGRES_USER=tome -e POSTGRES_PASSWORD=tome -e POSTGRES_DB=tome docker.io/library/postgres:17-alpine
-podman run -d --name tome-qdrant -p 6333:6333 docker.io/qdrant/qdrant:v1.19.0
+podman run -d --name tome-qdrant -p 6333:6333 docker.io/qdrant/qdrant:v1.20.3
 ```
 
 ## Run

@@ -15,5 +15,6 @@ def llm() -> OpenAILike:
         api_base=settings.llm_base_url,
         api_key=settings.llm_api_key.get_secret_value(),
         timeout=settings.llm_timeout,
+        max_retries=0,
         is_chat_model=True,
     )
