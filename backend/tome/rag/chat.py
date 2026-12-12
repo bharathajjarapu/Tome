@@ -3,9 +3,10 @@
 import uuid
 
 from llama_index.core.base.llms.types import ChatMessage
+from llama_index.core.base.response.schema import StreamingResponse
 from llama_index.core.chat_engine import CondensePlusContextChatEngine
 from llama_index.core.postprocessor.types import BaseNodePostprocessor
-from llama_index.core.schema import NodeWithScore, QueryBundle
+from llama_index.core.schema import MetadataMode, NodeWithScore, QueryBundle
 from sqlalchemy import select
 
 from tome.core.db import SessionLocal
@@ -39,21 +40,29 @@ class Published(BaseNodePostprocessor):
         ]
 
 
-def engine(
-    team_id: uuid.UUID, project_id: uuid.UUID, history: list[ChatMessage]
-) -> CondensePlusContextChatEngine:
-    """Retrieve, rerank, then answer with the conversation in view.
-
-    `condense_plus_context` rewrites a follow-up into a standalone retrieval query using the
-    history, and puts the passages in the system prompt, so an ordinary conversational turn is
-    answered instead of being run through retrieval and refused. It skips the rewrite when the
-    history is empty, so a first question costs one model call, not two.
-    """
-    return CondensePlusContextChatEngine.from_defaults(
+def stream(
+    team_id: uuid.UUID, project_id: uuid.UUID, history: list[ChatMessage], question: str
+) -> StreamingResponse:
+    """Rewrite follow-ups, retrieve once and stream the final answer."""
+    model = llm()
+    engine = CondensePlusContextChatEngine.from_defaults(
         retriever=store.retriever(team_id, project_id, documents.current(project_id)),
-        llm=llm(),
+        llm=model,
         node_postprocessors=[Published(), Reranker()],
         system_prompt=prompts.SYSTEM,
         context_prompt=prompts.CONTEXT,
         chat_history=history,
     )
+    # LlamaIndex 0.14.24 buffers deltas in Refine. Recheck both helpers on upgrades.
+    synthesis, _, nodes = engine._run_c3(question, streaming=True)
+    passages = [hit.node.get_content(MetadataMode.LLM) for hit in nodes]
+    chunks = synthesis._make_compact_text_chunks(question, passages) if passages else []
+    if len(chunks) == 1:
+        prompt = synthesis.get_prompts()["text_qa_template"]
+        tokens = model.stream(prompt, query_str=question, context_str=chunks[0])
+        return StreamingResponse(response_gen=tokens, source_nodes=nodes)
+
+    # Keep the built-in empty response and multi-prompt refinement.
+    response = synthesis.synthesize(question, nodes)
+    assert isinstance(response, StreamingResponse)
+    return response

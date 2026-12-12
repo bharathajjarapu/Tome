@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from tome.core.config import settings
 from tome.core.db import SessionLocal
 from tome.models import Answer, Citation, Conversation, Message, Role
-from tome.rag.chat import engine
+from tome.rag.chat import stream
 from tome.schemas import CitationOut
 from tome.services import chat
 
@@ -101,7 +101,7 @@ def events(
     try:
         reply = uuid.uuid4()
         yield frame("message_start", {"message_id": str(question.id), "reply_id": str(reply)})
-        response = engine(teamid, projectid, thread).stream_chat(question.content)
+        response = stream(teamid, projectid, thread, question.content)
         sources = []
         for hit in response.source_nodes:
             source = citation(hit)
@@ -112,6 +112,8 @@ def events(
         answer = ""
         for token in response.response_gen:
             _renew(pending)
+            if not token:
+                continue
             answer += token
             yield frame("token", {"text": token})
         stored = persist(pending, question.conversation_id, answer, sources, reply)

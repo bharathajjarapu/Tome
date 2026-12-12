@@ -6,11 +6,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from llama_index.core.base.llms.types import LLMMetadata
 from sqlalchemy import select, update
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
-from tests.conftest import ANSWER, Account
+from tests.conftest import ANSWER, Account, FakeLLM
 from tests.test_chat import ask
 from tests.test_upload import make_project, upload
 from tome.core.config import settings
@@ -67,12 +68,31 @@ def test_the_event_order_is_fixed(
     assert started["reply_id"] == json.loads(data(body, "message_end")[0])["message_id"]
 
 
-def test_tokens_concatenate_to_the_answer(
+def test_deltas(
     client: TestClient, signup: Callable[..., Account], fakellm: list[str]
 ) -> None:
+    """Preserve provider boundaries, including a marker split between two chunks."""
     account = signup()
     body = stream(client, account, seed(client, account), "How long are logs kept?")
-    assert "".join(json.loads(d)["text"] for d in data(body, "token")) == "".join(ANSWER)
+    assert [json.loads(frame)["text"] for frame in data(body, "token")] == ANSWER
+
+
+def test_refinement(
+    client: TestClient,
+    signup: Callable[..., Account],
+    fakellm: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A small context window must expose only the final refined answer."""
+    metadata = LLMMetadata(model_name="fake", num_output=64, context_window=1300)
+    monkeypatch.setattr(FakeLLM, "metadata", metadata)
+    account = signup()
+    project = make_project(client, account)
+    upload(client, account, project, "logs.md", b"Logs expire after ninety days. " * 150)
+    assert tick()
+    body = stream(client, account, project, "When do logs expire?")
+    assert len(fakellm) > 1
+    assert "".join(json.loads(frame)["text"] for frame in data(body, "token")) == "".join(ANSWER)
 
 
 def test_citations_carry_their_source(
