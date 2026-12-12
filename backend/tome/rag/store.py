@@ -33,7 +33,7 @@ SPARSE_MODEL = "Qdrant/bm25"
 
 # Every query filters on these, so they are indexed rather than scanned. A node's document is
 # LlamaIndex's own ref_doc_id, which is why it is not in the metadata we set.
-SCOPED = ("team_id", "project_id", "ref_doc_id")
+SCOPED = ("team_id", "project_id", "ref_doc_id", "doc_id")
 
 
 @cache
@@ -126,9 +126,9 @@ def passage(
     """Fetch text from the published attempt without loading vectors or parsing files."""
     conditions: list[models.Condition] = [_document(document, attempt)]
     if attempt:
-        conditions.append(
-            models.FieldCondition(key="attempt", match=models.MatchValue(value=attempt))
-        )
+        # Reject stale batches but keep legacy chunks with no attempt tag.
+        older = models.FieldCondition(key="attempt", range=models.Range(lt=attempt))
+        conditions.append(models.Filter(must_not=[older]))
     if chunk:
         conditions.append(models.HasIdCondition(has_id=[str(chunk)]))
     elif position > 1:

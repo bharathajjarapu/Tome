@@ -62,7 +62,9 @@ def test_the_event_order_is_fixed(
     assert order[0] == "message_start"
     assert order[-1] == "message_end"
     assert set(order[1:-1]) == {"token", "citation"}
-    assert order.index("citation") > max(i for i, e in enumerate(order) if e == "token")
+    assert "citation" not in order[order.index("token"):]
+    started = json.loads(data(body, "message_start")[0])
+    assert started["reply_id"] == json.loads(data(body, "message_end")[0])["message_id"]
 
 
 def test_tokens_concatenate_to_the_answer(

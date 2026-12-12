@@ -14,3 +14,12 @@ test("only a matching source opens a preview, even after an earlier version is d
   expect(html).toContain("【1】")
   expect(html).toContain("【9】")
 })
+
+test("markers work inside emphasis, headings and tables", () => {
+  const html = renderToStaticMarkup(createElement(Answer, {
+    content: "## Notes 【1】\n\n**Bold 【1】** and *italic 【1】*\n\n| Title 【1】 |\n| --- |\n| Row 【1】 |",
+    sources: [{ document_id: "guide", chunk_id: "first", number: 1, snippet: "Notes" }],
+    names: new Map([["guide", "Guide"]]),
+  }))
+  expect(html.match(/aria-label="Preview Guide"/g)).toHaveLength(5)
+})

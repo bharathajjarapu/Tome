@@ -38,6 +38,10 @@ class Reranker(BaseNodePostprocessor):
         selected = nodes[: self.top_n]
         for number, hit in enumerate(selected, 1):
             passage = hit.node
-            passage.metadata.update(source=f"【{number}】", rank=ranks[passage.node_id])
-            passage.excluded_llm_metadata_keys = [*passage.excluded_llm_metadata_keys, "rank"]
+            passage.metadata.update(
+                source=f"【{number}】", number=number, rank=ranks[passage.node_id]
+            )
+            passage.excluded_llm_metadata_keys = [
+                *passage.excluded_llm_metadata_keys, "rank", "number"
+            ]
         return selected

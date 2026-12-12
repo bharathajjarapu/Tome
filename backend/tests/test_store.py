@@ -45,6 +45,13 @@ def seeded() -> None:
     )
 
 
+def test_legacy_preview() -> None:
+    """An older file indexed after a retry can still open its untagged passages."""
+    node = store.passage(DOC_A, 2, 1, None)
+    assert node and "ninety days" in node.get_content()
+    assert store.passage(DOC_A, 2, 1, uuid.UUID(node.node_id)) is not None
+
+
 def test_a_question_finds_its_own_project() -> None:
     found = store.retriever(TEAM_A, PROJECT_A).retrieve("how long are logs kept")
     assert found

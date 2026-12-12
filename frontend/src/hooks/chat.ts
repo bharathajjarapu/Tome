@@ -21,7 +21,7 @@ export function useChat(
   const ask = useCallback(
     async (question: string) => {
       setError(null)
-      const prompt: Message = { id: "prompt", role: "user", content: question, citations: [] }
+      let prompt: Message = { id: "prompt", role: "user", content: question, citations: [] }
       let reply: Message = { id: "reply", role: "assistant", content: "", citations: [] }
       setPending([prompt, reply])
       const controller = new AbortController()
@@ -33,13 +33,17 @@ export function useChat(
           conversation_id: thread ?? null,
         })
         thread = started.conversation_id
+        prompt = { ...prompt, id: started.message_id }
         let saved: string | undefined
         for await (const frame of sse(
           `/projects/${projectid}/chat/stream?message_id=${started.message_id}`,
           controller.signal,
         )) {
           const data: unknown = JSON.parse(frame.data)
-          if (frame.event === "token") {
+          if (frame.event === "message_start") {
+            const { reply_id } = data as { reply_id?: string }
+            reply = { ...reply, id: reply_id ?? reply.id }
+          } else if (frame.event === "token") {
             reply = { ...reply, content: reply.content + (data as { text: string }).text }
           } else if (frame.event === "citation") {
             reply = { ...reply, citations: [...reply.citations, data as Source] }
@@ -47,20 +51,16 @@ export function useChat(
             throw new Error((data as { detail?: string }).detail || "The answer could not be generated")
           } else if (frame.event === "message_end") {
             saved = (data as { message_id: string }).message_id
+            reply = { ...reply, id: saved }
           }
           setPending([prompt, reply])
         }
         if (!saved) throw new Error("The answer ended before it was finished")
 
-        const answer = { ...reply, id: saved }
         client.setQueryData<Conversation>(["conversation", thread], (current) => ({
           id: started.conversation_id,
           project_id: projectid,
-          messages: [
-            ...(current?.messages ?? []),
-            { ...prompt, id: started.message_id },
-            answer,
-          ],
+          messages: [...(current?.messages ?? []), prompt, reply],
         }))
         if (!conversationid) client.invalidateQueries({ queryKey: ["conversations", projectid] })
         onstarted(thread)
@@ -70,7 +70,6 @@ export function useChat(
         }
         if (thread) client.invalidateQueries({ queryKey: ["conversation", thread] })
         client.invalidateQueries({ queryKey: ["conversations", projectid] })
-      } finally {
         setPending([])
       }
     },

@@ -34,8 +34,8 @@ sequenceDiagram
   Chat->>API: POST chat
   API-->>Chat: message_id
   Chat->>API: GET stream
-  API-->>Chat: token...
   API-->>Chat: citation...
+  API-->>Chat: token...
   API-->>Chat: message_end
 ```
 

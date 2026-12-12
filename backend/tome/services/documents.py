@@ -27,11 +27,13 @@ def create(
         if previous is not None:
             # Serialize version allocation across uploads targeting different revisions.
             db.get(Project, projectid, with_for_update=True)
-            latest = db.scalar(
-                select(func.max(Document.version)).where(Document.series == previous.series)
-            )
             doc.series = previous.series
-            doc.version = (latest or previous.version) + 1
+            # Allocate inside the INSERT so SQLite's single writer also sees the latest row.
+            doc.version = (
+                select(func.coalesce(func.max(Document.version), 0) + 1)
+                .where(Document.series == previous.series)
+                .scalar_subquery()
+            )
         db.add(doc)
         db.flush()
         db.add(IngestionJob(document_id=doc.id, state=State.uploaded))

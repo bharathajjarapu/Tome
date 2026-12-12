@@ -89,7 +89,7 @@ only retriever and requires both ids, so an unscoped search cannot be built.
 ### Streaming
 
 `POST /projects/{id}/chat` stores the question. `GET /projects/{id}/chat/stream` answers it as SSE:
-`message_start`, `token`..., `citation`..., `message_end`. The answer and its citations are saved
+`message_start`, `citation`..., `token`..., `message_end`. The answer and its citations are saved
 once the stream ends. Failures send one `error` event with a generic message; details go to the log.
 Only the owner can read a conversation. A pending or completed answer returns 409 on retry.
 Failed streams release their claim. Active streams renew it as tokens arrive. After a crash,
@@ -190,8 +190,8 @@ curl -N "localhost:8000/projects/$PROJECT/chat/stream?message_id=$MESSAGE" \
   -H "authorization: Bearer $TOKEN"
 ```
 
-The stream sends `message_start`, then one `token` event per fragment of the answer, then one
-`citation` event per source, then `message_end`. A follow-up question is rewritten into a standalone
+The stream sends `message_start` with the reply ID, then a `citation` event per source so markers
+work as tokens arrive. Only `message_end` confirms the save. A follow-up is rewritten into a standalone
 one using the conversation so far, so "and after that?" retrieves sensibly. A question the documents
 do not cover is refused by the model, which has seen the passages, rather than by a score threshold.
 Reopen the whole exchange later with `GET /conversations/{conversation_id}`.

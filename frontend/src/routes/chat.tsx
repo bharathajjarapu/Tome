@@ -67,8 +67,10 @@ function Thread({
     [navigate, projectid],
   )
   const { pending, error, ask } = useChat(projectid, conversationid, started)
-  const turns = [...saved, ...pending]
-  const streaming = pending.length > 0
+  // Keep the exchange visible until the cache delivers its saved copy.
+  const live = pending.filter((turn) => !saved.some((message) => message.id === turn.id))
+  const turns = [...saved, ...live]
+  const streaming = live.length > 0
 
   // Stored citations carry a document id; the live ones carry the name. This covers both.
   const names = useMemo(

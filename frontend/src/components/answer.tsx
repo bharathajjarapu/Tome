@@ -1,4 +1,4 @@
-import { Children, type ReactNode } from "react"
+import { Children, useMemo, type ComponentProps, type ReactNode } from "react"
 import { ThumbsDown, ThumbsUp } from "lucide-react"
 import { Streamdown } from "streamdown"
 
@@ -57,8 +57,8 @@ export function Sources({ sources, names, content }: Evidence & { content: strin
   )
 }
 
-/** Resolve markers only against this reply's sources, outside code and links. */
-export function Answer({ content, names, sources }: Evidence & { content: string }) {
+/** Resolve markers against this reply's sources without rewriting Markdown or code. */
+function renderers(names: Map<string, string>, sources: Source[]): ComponentProps<typeof Streamdown>["components"] {
   function cite(children: ReactNode) {
     return Children.map(children, (child) => {
       if (typeof child !== "string") return child
@@ -80,18 +80,29 @@ export function Answer({ content, names, sources }: Evidence & { content: string
     })
   }
 
+  return {
+    // Remote images in model output could leak document content without a click.
+    img: () => null,
+    p: ({ children }) => <p>{cite(children)}</p>,
+    li: ({ children }) => <li>{cite(children)}</li>,
+    strong: ({ children }) => <strong>{cite(children)}</strong>,
+    em: ({ children }) => <em>{cite(children)}</em>,
+    th: ({ children }) => <th className="border p-2 text-left">{cite(children)}</th>,
+    td: ({ children }) => <td className="border p-2">{cite(children)}</td>,
+    h1: ({ children }) => <h1 className="text-2xl font-semibold">{cite(children)}</h1>,
+    h2: ({ children }) => <h2 className="text-xl font-semibold">{cite(children)}</h2>,
+    h3: ({ children }) => <h3 className="text-lg font-semibold">{cite(children)}</h3>,
+    h4: ({ children }) => <h4 className="font-semibold">{cite(children)}</h4>,
+    h5: ({ children }) => <h5 className="font-semibold">{cite(children)}</h5>,
+    h6: ({ children }) => <h6 className="font-semibold">{cite(children)}</h6>,
+  }
+}
+
+/** Keep an open preview mounted while more tokens arrive. */
+export function Answer({ content, names, sources }: Evidence & { content: string }) {
+  const components = useMemo(() => renderers(names, sources), [names, sources])
   return (
-    <Streamdown
-      mode="streaming"
-      className="space-y-3"
-      components={{
-        // Remote images in model output could leak document content without a click.
-        img: () => null,
-        p: ({ children }) => <p>{cite(children)}</p>,
-        li: ({ children }) => <li>{cite(children)}</li>,
-        td: ({ children }) => <td className="border p-2">{cite(children)}</td>,
-      }}
-    >
+    <Streamdown mode="streaming" className="space-y-3" components={components}>
       {content}
     </Streamdown>
   )

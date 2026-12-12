@@ -99,21 +99,22 @@ def events(
     """Stream one answer and release unfinished claims on cancellation or failure."""
     stored = None
     try:
-        yield frame("message_start", {"message_id": str(question.id)})
+        reply = uuid.uuid4()
+        yield frame("message_start", {"message_id": str(question.id), "reply_id": str(reply)})
         response = engine(teamid, projectid, thread).stream_chat(question.content)
+        sources = []
+        for hit in response.source_nodes:
+            source = citation(hit)
+            sources.append(source)
+            data = source.model_dump(mode="json")
+            data["document_name"] = hit.node.metadata.get("document_name")
+            yield frame("citation", data)
         answer = ""
         for token in response.response_gen:
             _renew(pending)
             answer += token
             yield frame("token", {"text": token})
-        sources = []
-        for number, node in enumerate(response.source_nodes, 1):
-            source = citation(node, number)
-            sources.append(source)
-            data = source.model_dump(mode="json")
-            data["document_name"] = node.node.metadata.get("document_name")
-            yield frame("citation", data)
-        stored = persist(pending, question.conversation_id, answer, sources)
+        stored = persist(pending, question.conversation_id, answer, sources, reply)
         yield frame("message_end", {"message_id": str(stored)})
     except Exception:
         log.exception("streaming failed for message %s", question.id)
@@ -125,11 +126,17 @@ def events(
 
 
 def persist(
-    pending: Answer, conversationid: uuid.UUID, answer: str, sources: list[CitationOut]
+    pending: Answer,
+    conversationid: uuid.UUID,
+    answer: str,
+    sources: list[CitationOut],
+    reply: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Save the reply and sources only while this stream owns the claim."""
     with SessionLocal() as db:
-        message = Message(conversation_id=conversationid, role=Role.assistant, content=answer)
+        message = Message(
+            id=reply, conversation_id=conversationid, role=Role.assistant, content=answer
+        )
         db.add(message)
         db.flush()
         db.execute(
@@ -147,7 +154,7 @@ def frame(event: str, data: dict[str, object]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-def citation(hit: NodeWithScore, number: int) -> CitationOut:
+def citation(hit: NodeWithScore) -> CitationOut:
     """Use the same source snapshot for the live stream and saved answer."""
     node = hit.node
     return CitationOut(
@@ -156,7 +163,7 @@ def citation(hit: NodeWithScore, number: int) -> CitationOut:
         section=node.metadata.get("section"),
         page=node.metadata.get("page"),
         snippet=node.get_content()[:SNIPPET],
-        number=number,
+        number=node.metadata["number"],
         rank=node.metadata.get("rank"),
         score=hit.score,
     )
