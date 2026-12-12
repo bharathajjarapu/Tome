@@ -8,6 +8,7 @@ from tests.conftest import Account
 from tests.test_upload import make_project, upload
 from tome import storage
 from tome.models import Document, IngestionJob, State
+from tome.worker import tick
 
 
 def test_list_shows_state(client: TestClient, signup: Callable[..., Account]) -> None:
@@ -65,4 +66,32 @@ def test_reads_are_not_found_across_teams(
         f"/projects/{projectid}/documents", headers=outsider.headers
     ).status_code == 404
     assert client.get(f"/documents/{docid}/status", headers=outsider.headers).status_code == 404
+    assert client.get(f"/documents/{docid}/preview", headers=outsider.headers).status_code == 404
     assert client.delete(f"/documents/{docid}", headers=outsider.headers).status_code == 404
+
+
+def test_preview(client: TestClient, signup: Callable[..., Account]) -> None:
+    """Browse in document order and reject a chunk from another document."""
+    owner = signup()
+    project = make_project(client, owner)
+    text = b"# First\n\nA short introduction.\n\n# Second\n\nMore details here."
+    first, second = [upload(client, owner, project, "doc.md", text).json() for _ in range(2)]
+    assert first["series"] != second["series"]
+    path = f"/documents/{first['id']}/preview"
+    assert client.get(path, headers=owner.headers).status_code == 404
+    assert tick() and tick()
+    assert client.get(path, headers=owner.headers).json()["position"] == 1
+    page = client.get(path, params={"position": 2}, headers=owner.headers).json()
+    assert page["position"] == page["total"] == 2
+    assert "More details" in page["text"]
+    other = f"/documents/{second['id']}/preview"
+    params = {"chunk": page["chunk_id"]}
+    assert client.get(other, params=params, headers=owner.headers).status_code == 404
+    project = make_project(client, owner)
+    response = client.post(
+        f"/projects/{project}/documents",
+        params={"previous": first["id"]},
+        files={"file": ("other.md", text)},
+        headers=owner.headers,
+    )
+    assert response.status_code == 404

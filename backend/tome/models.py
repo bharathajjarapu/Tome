@@ -94,9 +94,12 @@ class Project(Base):
 
 class Document(Base):
     __tablename__ = "documents"
+    __table_args__ = (Index("ix_versions", "series", "version", unique=True),)
 
     id: Mapped[uuid.UUID] = pk()
     project_id: Mapped[uuid.UUID] = fk("projects.id")
+    series: Mapped[uuid.UUID] = mapped_column(default=uuid.uuid4)
+    version: Mapped[int] = mapped_column(default=1)
     filename: Mapped[str] = mapped_column(String(500))
     storage_key: Mapped[str] = mapped_column(String(200))
     sha256: Mapped[str] = mapped_column(String(64), index=True)
@@ -135,6 +138,7 @@ class Message(Base):
     conversation_id: Mapped[uuid.UUID] = fk("conversations.id")
     role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False, length=16))
     content: Mapped[str] = mapped_column(Text, default="")
+    helpful: Mapped[bool | None]
     created_at: Mapped[datetime] = created()
 
 
@@ -160,3 +164,6 @@ class Citation(Base):
     page: Mapped[int | None] = mapped_column(Integer, default=None)
     section: Mapped[str | None] = mapped_column(String(500), default=None)
     snippet: Mapped[str] = mapped_column(Text)
+    number: Mapped[int | None]
+    rank: Mapped[int | None]
+    score: Mapped[float | None]

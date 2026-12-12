@@ -13,6 +13,7 @@ from tome.models import Document, IngestionJob, State
 from tome.rag import prompts, store
 from tome.rag.llm import llm
 from tome.rag.rerank import Reranker
+from tome.services import documents
 
 
 class Published(BaseNodePostprocessor):
@@ -49,7 +50,7 @@ def engine(
     history is empty, so a first question costs one model call, not two.
     """
     return CondensePlusContextChatEngine.from_defaults(
-        retriever=store.retriever(team_id, project_id),
+        retriever=store.retriever(team_id, project_id, documents.current(project_id)),
         llm=llm(),
         node_postprocessors=[Published(), Reranker()],
         system_prompt=prompts.SYSTEM,

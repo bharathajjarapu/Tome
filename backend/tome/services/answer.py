@@ -17,6 +17,7 @@ from tome.core.config import settings
 from tome.core.db import SessionLocal
 from tome.models import Answer, Citation, Conversation, Message, Role
 from tome.rag.chat import engine
+from tome.schemas import CitationOut
 from tome.services import chat
 
 log = logging.getLogger(__name__)
@@ -105,9 +106,13 @@ def events(
             _renew(pending)
             answer += token
             yield frame("token", {"text": token})
-        sources = response.source_nodes
-        for node in sources:
-            yield frame("citation", citation(node))
+        sources = []
+        for number, node in enumerate(response.source_nodes, 1):
+            source = citation(node, number)
+            sources.append(source)
+            data = source.model_dump(mode="json")
+            data["document_name"] = node.node.metadata.get("document_name")
+            yield frame("citation", data)
         stored = persist(pending, question.conversation_id, answer, sources)
         yield frame("message_end", {"message_id": str(stored)})
     except Exception:
@@ -120,7 +125,7 @@ def events(
 
 
 def persist(
-    pending: Answer, conversationid: uuid.UUID, answer: str, sources: list[NodeWithScore]
+    pending: Answer, conversationid: uuid.UUID, answer: str, sources: list[CitationOut]
 ) -> uuid.UUID:
     """Save the reply and sources only while this stream owns the claim."""
     with SessionLocal() as db:
@@ -133,17 +138,7 @@ def persist(
             .values(reply_id=message.id)
             .returning(Answer.question_id)
         ).one()
-        db.add_all(
-            Citation(
-                message_id=message.id,
-                document_id=uuid.UUID(str(node.node.ref_doc_id)),
-                chunk_id=node.node.node_id,
-                page=node.node.metadata.get("page"),
-                section=node.node.metadata.get("section"),
-                snippet=node.node.get_content()[:SNIPPET],
-            )
-            for node in sources
-        )
+        db.add_all(Citation(message_id=message.id, **source.model_dump()) for source in sources)
         db.commit()
         return message.id
 
@@ -152,12 +147,16 @@ def frame(event: str, data: dict[str, object]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-def citation(node: NodeWithScore) -> dict[str, object]:
-    return {
-        "document_id": str(node.node.ref_doc_id),
-        "document_name": node.node.metadata.get("document_name"),
-        "chunk_id": node.node.node_id,
-        "section": node.node.metadata.get("section"),
-        "page": node.node.metadata.get("page"),
-        "snippet": node.node.get_content()[:SNIPPET],
-    }
+def citation(hit: NodeWithScore, number: int) -> CitationOut:
+    """Use the same source snapshot for the live stream and saved answer."""
+    node = hit.node
+    return CitationOut(
+        document_id=uuid.UUID(str(node.ref_doc_id)),
+        chunk_id=node.node_id,
+        section=node.metadata.get("section"),
+        page=node.metadata.get("page"),
+        snippet=node.get_content()[:SNIPPET],
+        number=number,
+        rank=node.metadata.get("rank"),
+        score=hit.score,
+    )

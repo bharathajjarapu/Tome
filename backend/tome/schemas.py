@@ -45,10 +45,24 @@ class DocumentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    series: uuid.UUID
+    version: int
     filename: str
     state: State
     error: str | None = None
     created_at: datetime
+
+
+class Passage(BaseModel):
+    chunk_id: str
+    section: str
+    text: str
+    position: int | None
+    total: int | None
+
+
+class Feedback(BaseModel):
+    helpful: bool | None
 
 
 class ChatIn(BaseModel):
@@ -69,6 +83,9 @@ class CitationOut(BaseModel):
     page: int | None = None
     section: str | None = None
     snippet: str
+    number: int | None = None
+    rank: int | None = None
+    score: float | None = None
 
 
 class MessageOut(BaseModel):
@@ -77,6 +94,7 @@ class MessageOut(BaseModel):
     id: uuid.UUID
     role: Role
     content: str
+    helpful: bool | None = None
     citations: list[CitationOut] = []
 
 

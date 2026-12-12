@@ -45,7 +45,9 @@ def history(db: Session, conversationid: uuid.UUID) -> list[tuple[Message, list[
     ).all()
     cited: dict[uuid.UUID, list[Citation]] = defaultdict(list)
     for citation in db.scalars(
-        select(Citation).where(Citation.message_id.in_([m.id for m in messages]))
+        select(Citation)
+        .where(Citation.message_id.in_([m.id for m in messages]))
+        .order_by(Citation.number)
     ):
         cited[citation.message_id].append(citation)
     return [(message, cited[message.id]) for message in messages]

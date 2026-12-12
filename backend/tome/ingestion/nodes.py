@@ -28,7 +28,7 @@ NUMBER = re.compile(r"^[\d.,%+\-/ ]*\d[\d.,%+\-/ ]*$")
 # header block is found rather than assumed. Four rows is more than any of them need.
 MAX_HEADER = 4
 
-HIDDEN = ["team_id", "project_id", "attempt"]
+HIDDEN = ["team_id", "project_id", "attempt", "position", "total"]
 
 
 def build(
@@ -59,6 +59,8 @@ def build(
             continue
         section.metadata["section"] = _section(section.metadata.pop("header_path", ""), heading)
         nodes.extend(_clone(section, piece) for piece in _pieces(body))
+    for position, node in enumerate(nodes, 1):
+        node.metadata.update(position=position, total=len(nodes))
     return nodes
 
 

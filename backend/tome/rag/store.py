@@ -10,6 +10,7 @@ from llama_index.core.retrievers import VectorIndexRetriever
 from llama_index.core.schema import BaseNode
 from llama_index.core.vector_stores import MetadataFilter, MetadataFilters
 from llama_index.core.vector_stores.types import VectorStoreQueryMode
+from llama_index.core.vector_stores.utils import metadata_dict_to_node
 from llama_index.embeddings.fastembed import FastEmbedEmbedding
 from llama_index.vector_stores.qdrant import QdrantVectorStore
 from qdrant_client import QdrantClient, models
@@ -96,7 +97,9 @@ def scope(team_id: uuid.UUID, project_id: uuid.UUID) -> MetadataFilters:
     )
 
 
-def retriever(team_id: uuid.UUID, project_id: uuid.UUID) -> VectorIndexRetriever:
+def retriever(
+    team_id: uuid.UUID, project_id: uuid.UUID, documents: list[str] | None = None
+) -> VectorIndexRetriever:
     """The one way to read. Both ids are required, so an unscoped retriever cannot be built."""
     return VectorIndexRetriever(
         index=index(),
@@ -104,6 +107,7 @@ def retriever(team_id: uuid.UUID, project_id: uuid.UUID) -> VectorIndexRetriever
         similarity_top_k=settings.top_k,
         sparse_top_k=settings.top_k,
         filters=scope(team_id, project_id),
+        doc_ids=documents,
     )
 
 
@@ -114,6 +118,32 @@ def _document(document_id: uuid.UUID, attempt: int | None = None) -> models.Filt
     if attempt is not None:
         scope.must_not = [models.FieldCondition(key="attempt", range=models.Range(gt=attempt))]
     return scope
+
+
+def passage(
+    document: uuid.UUID, attempt: int, position: int, chunk: uuid.UUID | None
+) -> BaseNode | None:
+    """Fetch text from the published attempt without loading vectors or parsing files."""
+    conditions: list[models.Condition] = [_document(document, attempt)]
+    if attempt:
+        conditions.append(
+            models.FieldCondition(key="attempt", match=models.MatchValue(value=attempt))
+        )
+    if chunk:
+        conditions.append(models.HasIdCondition(has_id=[str(chunk)]))
+    elif position > 1:
+        conditions.append(
+            models.FieldCondition(key="position", match=models.MatchValue(value=position))
+        )
+    else:
+        # Old documents have no positions. Show a sample and keep citations addressable.
+        later = models.FieldCondition(key="position", range=models.Range(gt=1))
+        conditions.append(models.Filter(must_not=[later]))
+    scope = models.Filter(must=conditions)
+    points, _ = client().scroll(COLLECTION, scroll_filter=scope, limit=1, with_vectors=False)
+    if not points or not points[0].payload:
+        return None
+    return metadata_dict_to_node(points[0].payload)
 
 
 def forget(document_id: uuid.UUID, attempt: int | None = None) -> None:

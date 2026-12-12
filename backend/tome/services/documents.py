@@ -2,15 +2,18 @@ import hashlib
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tome import storage
-from tome.models import Document, IngestionJob, State
+from tome.core.db import SessionLocal
+from tome.models import Document, IngestionJob, Project, State
 from tome.rag import store
 
 
-def create(db: Session, projectid: uuid.UUID, filename: str, data: bytes) -> Document:
+def create(
+    db: Session, projectid: uuid.UUID, filename: str, data: bytes, previous: Document | None = None
+) -> Document:
     """Store the file and queue it. Parsing happens in the worker, never here."""
     key = storage.save(data, filename)
     doc = Document(
@@ -21,6 +24,14 @@ def create(db: Session, projectid: uuid.UUID, filename: str, data: bytes) -> Doc
         state=State.uploaded,
     )
     try:
+        if previous is not None:
+            # Serialize version allocation across uploads targeting different revisions.
+            db.get(Project, projectid, with_for_update=True)
+            latest = db.scalar(
+                select(func.max(Document.version)).where(Document.series == previous.series)
+            )
+            doc.series = previous.series
+            doc.version = (latest or previous.version) + 1
         db.add(doc)
         db.flush()
         db.add(IngestionJob(document_id=doc.id, state=State.uploaded))
@@ -30,6 +41,23 @@ def create(db: Session, projectid: uuid.UUID, filename: str, data: bytes) -> Doc
         storage.delete(key)
         raise
     return doc
+
+
+def current(projectid: uuid.UUID) -> list[str]:
+    """Limit both vector searches to the newest ready version in each series."""
+    latest = (
+        select(Document.series, func.max(Document.version).label("version"))
+        .where(Document.project_id == projectid, Document.state == State.indexed)
+        .group_by(Document.series)
+        .subquery()
+    )
+    with SessionLocal() as db:
+        ids = db.scalars(
+            select(Document.id).where(
+                Document.series == latest.c.series, Document.version == latest.c.version
+            )
+        )
+        return [str(key) for key in ids]
 
 
 def listfor(db: Session, projectid: uuid.UUID) -> Sequence[Document]:

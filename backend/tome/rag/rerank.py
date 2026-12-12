@@ -31,7 +31,13 @@ class Reranker(BaseNodePostprocessor):
         # The name and section travel with the text, which is what the encoder sees.
         texts = [node.node.get_content(MetadataMode.EMBED) for node in nodes]
         scores = encoder().rerank(query_bundle.query_str, texts, batch_size=settings.rerank_batch)
+        ranks = {hit.node.node_id: rank for rank, hit in enumerate(nodes, 1)}
         for node, score in zip(nodes, scores, strict=True):
-            node.score = score
+            node.score = float(score)
         nodes.sort(key=lambda node: node.score or 0.0, reverse=True)
-        return nodes[: self.top_n]
+        selected = nodes[: self.top_n]
+        for number, hit in enumerate(selected, 1):
+            passage = hit.node
+            passage.metadata.update(source=f"【{number}】", rank=ranks[passage.node_id])
+            passage.excluded_llm_metadata_keys = [*passage.excluded_llm_metadata_keys, "rank"]
+        return selected

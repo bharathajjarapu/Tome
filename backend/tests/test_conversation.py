@@ -56,7 +56,35 @@ def test_a_full_exchange_reads_back_in_order(
     assert [m["role"] for m in read["messages"]] == [Role.user, Role.assistant, Role.user]
     assert read["messages"][0]["content"] == QUESTION
     assert read["messages"][1]["citations"][0]["section"] == "Retention"
+    assert read["messages"][1]["citations"][0]["number"] == 1
     assert read["messages"][2]["citations"] == []
+
+
+def test_feedback(client: TestClient, signup: Callable[..., Account], db: Session) -> None:
+    """Only the conversation owner can rate a reply or undo that rating."""
+    owner = signup()
+    member = signup("other@example.com")
+    db.add(Membership(team_id=owner.team.id, user_id=member.user.id))
+    project = make_project(client, owner)
+    posted = ask(client, owner, project, QUESTION)
+    thread = posted["conversation_id"]
+    reply = Message(conversation_id=uuid.UUID(thread), role=Role.assistant, content="Ninety.")
+    db.add(reply)
+    db.commit()
+    path = f"/conversations/{thread}"
+    url = f"{path}/messages/{reply.id}/feedback"
+    vote = {"helpful": True}
+    assert client.put(url, headers=member.headers, json=vote).status_code == 404
+    question = f"{path}/messages/{posted['message_id']}/feedback"
+    assert client.put(question, headers=owner.headers, json=vote).status_code == 404
+    other = ask(client, owner, project, QUESTION)["conversation_id"]
+    wrong = url.replace(thread, other)
+    assert client.put(wrong, headers=owner.headers, json=vote).status_code == 404
+    for value in (True, False, None):
+        response = client.put(url, headers=owner.headers, json={"helpful": value})
+        assert response.status_code == 204
+        messages = client.get(path, headers=owner.headers).json()["messages"]
+        assert messages[1]["helpful"] is value
 
 
 def test_another_teams_conversation_is_not_found(

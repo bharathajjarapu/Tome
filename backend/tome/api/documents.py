@@ -1,11 +1,16 @@
+import uuid
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, UploadFile, status
+from fastapi import APIRouter, HTTPException, Query, UploadFile, status
+from sqlalchemy import select
 
 from tome.core.config import settings
 from tome.core.db import Db
 from tome.core.deps import AccessibleDocument, AccessibleProject
-from tome.schemas import DocumentOut
+from tome.models import Document, IngestionJob, State
+from tome.rag import store
+from tome.schemas import DocumentOut, Passage
 from tome.services import documents
 
 router = APIRouter(tags=["documents"])
@@ -16,7 +21,10 @@ router = APIRouter(tags=["documents"])
     response_model=DocumentOut,
     status_code=status.HTTP_201_CREATED,
 )
-def upload(project: AccessibleProject, db: Db, file: UploadFile) -> DocumentOut:
+def upload(
+    project: AccessibleProject, db: Db, file: UploadFile, previous: uuid.UUID | None = None
+) -> DocumentOut:
+    """Queue a new document or a revision of one in this project."""
     filename = file.filename or ""
     if Path(filename).suffix.lower() not in settings.allowed_extensions:
         raise HTTPException(
@@ -29,7 +37,12 @@ def upload(project: AccessibleProject, db: Db, file: UploadFile) -> DocumentOut:
     if len(data) > settings.max_upload_bytes:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File is too large")
 
-    doc = documents.create(db, project.id, filename, data)
+    parent = None
+    if previous is not None:
+        parent = db.get(Document, previous)
+        if parent is None or parent.project_id != project.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    doc = documents.create(db, project.id, filename, data, parent)
     return DocumentOut.model_validate(doc)
 
 
@@ -41,6 +54,32 @@ def index(project: AccessibleProject, db: Db) -> list[DocumentOut]:
 @router.get("/documents/{document_id}/status", response_model=DocumentOut)
 def read_status(doc: AccessibleDocument) -> DocumentOut:
     return DocumentOut.model_validate(doc)
+
+
+@router.get("/documents/{document_id}/preview")
+def preview(
+    doc: AccessibleDocument,
+    db: Db,
+    position: Annotated[int, Query(ge=1, le=2147483647)] = 1,
+    chunk: uuid.UUID | None = None,
+) -> Passage:
+    """Read a single indexed passage by citation or position."""
+    attempt = db.scalar(
+        select(IngestionJob.attempts).where(
+            IngestionJob.document_id == doc.id, IngestionJob.state == State.indexed
+        )
+    )
+    if doc.state == State.indexed and attempt is not None:
+        node = store.passage(doc.id, attempt, position, chunk)
+        if node:
+            return Passage(
+                chunk_id=node.node_id,
+                section=node.metadata.get("section", ""),
+                text=node.get_content(),
+                position=node.metadata.get("position"),
+                total=node.metadata.get("total"),
+            )
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "Passage not found")
 
 
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

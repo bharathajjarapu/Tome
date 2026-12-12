@@ -133,7 +133,7 @@ def newproject(db: Session) -> Callable[..., Project]:
     return make
 
 
-ANSWER = ["Archived ", "logs ", "are ", "kept ", "for ", "ninety ", "days."]
+ANSWER = ["Archived ", "logs ", "are ", "kept ", "for ", "ninety ", "days.", " 【", "1】"]
 
 
 # Module level, because pydantic copies a field default and the recorder must be shared.
