@@ -35,8 +35,11 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # The eval suite downloads and embeds a corpus, so it is opt-in: `pytest -m eval -s`.
-addopts = "-m 'not eval'"
-markers = ["eval: retrieval quality against a downloaded corpus"]
+addopts = "-m 'not eval and not live'"
+markers = [
+    "eval: retrieval quality against a downloaded corpus",
+    "live: paid generation checks with an explicitly selected local provider",
+]
 
 [tool.ruff]
 line-length = 100

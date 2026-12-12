@@ -98,12 +98,16 @@ def scope(team_id: uuid.UUID, project_id: uuid.UUID) -> MetadataFilters:
 
 
 def retriever(
-    team_id: uuid.UUID, project_id: uuid.UUID, documents: list[str] | None = None
+    team_id: uuid.UUID,
+    project_id: uuid.UUID,
+    documents: list[str] | None = None,
+    *,
+    mode: VectorStoreQueryMode = VectorStoreQueryMode.HYBRID,
 ) -> VectorIndexRetriever:
     """The one way to read. Both ids are required, so an unscoped retriever cannot be built."""
     return VectorIndexRetriever(
         index=index(),
-        vector_store_query_mode=VectorStoreQueryMode.HYBRID,
+        vector_store_query_mode=mode,
         similarity_top_k=settings.top_k,
         sparse_top_k=settings.top_k,
         filters=scope(team_id, project_id),

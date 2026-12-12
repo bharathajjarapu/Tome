@@ -1,0 +1,27 @@
+name: Benchmarks
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  retrieval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [papers, scifact]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --frozen --python 3.12
+      - run: uv run --frozen pytest -m eval -k ${{ matrix.suite }} -s --durations=2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.suite }}
+          path: backend/.eval-cache/${{ matrix.suite }}.json
+          include-hidden-files: true
+          if-no-files-found: error

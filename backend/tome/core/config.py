@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     """Validate deployment settings before starting the API or worker."""
 
     model_config = SettingsConfigDict(
-        env_file=os.getenv("TOME_ENV_FILE", ".env") or None,
+        env_file=os.getenv("TOME_ENV_FILE", (".env", ".env.local")) or None,
         extra="ignore",
         hide_input_in_errors=True,
     )
