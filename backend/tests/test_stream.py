@@ -1,6 +1,7 @@
 import json
 import uuid
 from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -212,6 +213,21 @@ def test_pending(
     assert response.status_code == 409
 
 
+def test_disconnect(
+    client: TestClient, signup: Callable[..., Account], db: Session
+) -> None:
+    """Closing a stream before its first token releases the question."""
+    account = signup()
+    project = make_project(client, account)
+    posted = ask(client, account, project, "Question")
+    question = db.get(Message, uuid.UUID(posted["message_id"]))
+    pending = answer.claim(db, question.id)
+    assert pending is not None
+    with closing(answer.events(question, account.team.id, uuid.UUID(project), pending, [])) as feed:
+        assert "message_start" in next(feed)
+    assert db.scalar(select(Answer)) is None
+
+
 def test_replacement(
     client: TestClient, signup: Callable[..., Account], db: Session
 ) -> None:
@@ -222,7 +238,7 @@ def test_replacement(
     stale = answer.claim(db, question)
     assert stale is not None
     db.expunge(stale)
-    past = datetime.now(UTC) - timedelta(minutes=settings.stale_minutes + 1)
+    past = datetime.now(UTC) - timedelta(minutes=settings.answer_minutes + 1)
     db.execute(update(Answer).where(Answer.question_id == question).values(claimed_at=past))
     pending = answer.claim(db, question)
     assert pending is not None

@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy.engine import make_url
 
 # Configure isolated stores before importing Tome.
+os.environ["TOME_ENV_FILE"] = ""
 folder = pathlib.Path(tempfile.mkdtemp(prefix="tome-"))
 name = f"test_{uuid.uuid4().hex}"
 url = os.environ.get("TEST_DATABASE_URL")
@@ -54,7 +55,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="session", autouse=True)
-def schema() -> Iterator[None]:
+def schema() -> Iterator[Config]:
     """Build the schema from the migrations, so every run exercises them."""
     cfg = Config(ROOT / "alembic.ini")
     if url:
@@ -62,7 +63,7 @@ def schema() -> Iterator[None]:
             conn.execute(CreateSchema(name))
     try:
         command.upgrade(cfg, "head")
-        yield
+        yield cfg
         command.downgrade(cfg, "base")
     finally:
         if url:
@@ -71,7 +72,7 @@ def schema() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def cleandb(schema: None) -> Iterator[None]:
+def cleandb(schema: Config) -> Iterator[None]:
     yield
     with engine.begin() as conn:
         for table in reversed(Base.metadata.sorted_tables):

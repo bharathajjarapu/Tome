@@ -76,7 +76,8 @@ only retriever and requires both ids, so an unscoped search cannot be built.
 `message_start`, `token`..., `citation`..., `message_end`. The answer and its citations are saved
 once the stream ends. Failures send one `error` event with a generic message; details go to the log.
 Only the owner can read a conversation. A pending or completed answer returns 409 on retry.
-Failed streams release their claim. After a crash, pending claims expire after `STALE_MINUTES`.
+Failed streams release their claim. Active streams renew it as tokens arrive. After a crash,
+the claim expires after `ANSWER_MINUTES` (default 5), independently of ingestion retries.
 
 ## Requirements
 

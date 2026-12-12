@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Self
 
@@ -8,7 +9,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Validate deployment settings before starting the API or worker."""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
+    model_config = SettingsConfigDict(
+        env_file=os.getenv("TOME_ENV_FILE", ".env") or None,
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
 
     database_url: str
     qdrant_url: str
@@ -17,6 +22,7 @@ class Settings(BaseSettings):
     llm_model: str
     llm_base_url: str
     llm_timeout: PositiveFloat = 60.0
+    answer_minutes: PositiveInt = 5
     jwt_secret: SecretStr
     jwt_ttl_minutes: PositiveInt = 60
     max_upload_bytes: PositiveInt = 25_000_000

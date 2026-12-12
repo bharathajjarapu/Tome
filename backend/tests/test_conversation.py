@@ -1,14 +1,40 @@
+import uuid
 from collections.abc import Callable
 
+from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from alembic import command
 from tests.conftest import Account
 from tests.test_chat import ask
 from tests.test_stream import seed
-from tome.models import Membership, Role
+from tests.test_upload import make_project
+from tome.models import Answer, Membership, Message, Role
 
 QUESTION = "How long are logs kept?"
+
+
+def test_backfill(
+    client: TestClient, signup: Callable[..., Account], db: Session, schema: Config
+) -> None:
+    """Link legacy replies while leaving unanswered follow-ups available."""
+    account = signup()
+    project = make_project(client, account)
+    first = ask(client, account, project, QUESTION)
+    thread = uuid.UUID(first["conversation_id"])
+    reply = Message(conversation_id=thread, role=Role.assistant, content="Ninety days.")
+    db.add(reply)
+    db.commit()
+    ask(client, account, project, "And backups?", conversation_id=str(thread))
+
+    command.downgrade(schema, "7c1e5a9b2f40")
+    command.upgrade(schema, "head")
+
+    link = db.scalars(select(Answer)).one()
+    assert link.question_id == uuid.UUID(first["message_id"])
+    assert link.reply_id == reply.id
 
 
 def test_a_full_exchange_reads_back_in_order(
@@ -64,8 +90,6 @@ def test_privacy(
 def test_an_unknown_conversation_is_not_found(
     client: TestClient, signup: Callable[..., Account]
 ) -> None:
-    import uuid
-
     got = client.get(f"/conversations/{uuid.uuid4()}", headers=signup().headers)
     assert got.status_code == 404
 

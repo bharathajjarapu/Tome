@@ -65,10 +65,10 @@ def test_hits_carry_citation_metadata() -> None:
     assert hit.score is not None
 
 
-
-
-def test_forget_removes_only_that_document() -> None:
-    store.forget(DOC_B)
+@pytest.mark.parametrize("attempt", [None, 0])
+def test_forget(attempt: int | None) -> None:
+    """Deletion and retry cleanup both cover chunks written before attempt tags."""
+    store.forget(DOC_B, attempt)
     assert store.count(DOC_B) == 0
     assert store.count(DOC_A) > 0
 

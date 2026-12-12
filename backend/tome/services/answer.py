@@ -3,7 +3,7 @@
 import json
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from itertools import takewhile
 
@@ -42,7 +42,7 @@ def find(
 
 def claim(db: Session, question: uuid.UUID) -> Answer | None:
     """Reserve one stream per question, replacing abandoned claims."""
-    cutoff = datetime.now(UTC) - timedelta(minutes=settings.stale_minutes)
+    cutoff = datetime.now(UTC) - timedelta(minutes=settings.answer_minutes)
     db.execute(
         delete(Answer).where(
             Answer.question_id == question, Answer.reply_id.is_(None), Answer.claimed_at < cutoff
@@ -67,6 +67,21 @@ def _owned(pending: Answer) -> ColumnElement[bool]:
     )
 
 
+def _renew(pending: Answer) -> None:
+    """Keep an active stream's claim alive without writing on every token."""
+    now = datetime.now(UTC)
+    if now - pending.claimed_at < timedelta(minutes=settings.answer_minutes) / 2:
+        return
+    with SessionLocal.begin() as db:
+        db.execute(
+            update(Answer)
+            .where(_owned(pending))
+            .values(claimed_at=now)
+            .returning(Answer.question_id)
+        ).one()
+    pending.claimed_at = now
+
+
 def history(db: Session, conversationid: uuid.UUID, messageid: uuid.UUID) -> list[ChatMessage]:
     """Everything said before this question, in the shape the chat engine wants."""
     before = takewhile(lambda row: row[0].id != messageid, chat.history(db, conversationid))
@@ -79,7 +94,7 @@ def events(
     projectid: uuid.UUID,
     pending: Answer,
     thread: list[ChatMessage],
-) -> Iterator[str]:
+) -> Generator[str, None, None]:
     """Stream one answer and release unfinished claims on cancellation or failure."""
     stored = None
     try:
@@ -87,6 +102,7 @@ def events(
         response = engine(teamid, projectid, thread).stream_chat(question.content)
         answer = ""
         for token in response.response_gen:
+            _renew(pending)
             answer += token
             yield frame("token", {"text": token})
         sources = response.source_nodes
