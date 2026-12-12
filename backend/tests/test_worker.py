@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from llama_index.core.schema import BaseNode, NodeWithScore
 from sqlalchemy import select
+from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from tests.conftest import Account
@@ -102,7 +103,10 @@ def test_reclaim(
         abandon(job.id)
         monkeypatch.setattr(store, "add", add)
         assert tick()
-        return add(nodes)
+        count = add(nodes)
+        with pytest.raises(NoResultFound):
+            heartbeat()
+        return count
 
     monkeypatch.setattr(store, "add", reclaim)
     assert tick()

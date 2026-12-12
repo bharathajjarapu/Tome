@@ -100,18 +100,19 @@ def process_job(job: IngestionJob) -> None:
         error = str(exc) if isinstance(exc, ParseError) else "ingestion failed"
 
     with SessionLocal.begin() as db:
-        row = db.execute(
-            select(IngestionJob, Document).join(Document).where(*owned).with_for_update()
-        ).first()
-        if row is not None:
-            current, document = row
-            current.state = document.state = State.indexed
+        # Match the document-first lock order of cascading deletes.
+        document = db.get(Document, doc.id, with_for_update=True)
+        current = db.scalar(select(IngestionJob).where(*owned).with_for_update())
+        if document is not None and current is not None:
             if error:
                 current.attempts += 1
                 spent = current.attempts >= settings.max_attempts
-                current.state = document.state = State.failed if spent else State.uploaded
+                state = State.failed if spent else State.uploaded
+            else:
+                state = State.indexed
+            current.state = document.state = state
             current.error = document.error = error
-    if row is None or error:
+    if current is None or document is None or error:
         store.forget(doc.id, job.attempts)
 
 
