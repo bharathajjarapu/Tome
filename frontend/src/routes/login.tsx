@@ -1,97 +1,102 @@
 import { useState } from "react"
+import { ArrowRight, Eye, EyeOff } from "lucide-react"
 import { useNavigate } from "react-router"
 
-import { ApiError, post } from "@/api/client"
-import type { Schemas } from "@/api/client"
+import { post, type Schemas } from "@/api/client"
 import { settoken } from "@/api/token"
+import { Brand } from "@/components/brand"
 import { Failed } from "@/components/states"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 
+/** Sign in or create a workspace with the same credentials. */
 export function Login() {
   const navigate = useNavigate()
-  const [registering, setregistering] = useState(false)
-  const [email, setemail] = useState("")
-  const [password, setpassword] = useState("")
-  const [busy, setbusy] = useState(false)
-  const [failure, setfailure] = useState<ApiError | null>(null)
+  const [registering, setRegistering] = useState(false)
+  const [visible, setVisible] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<Error>()
 
-  async function submit(event: React.FormEvent) {
+  /** Keep passwords out of React state. */
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setbusy(true)
-    setfailure(null)
+    if (busy) return
+    setBusy(true)
+    setFailure(undefined)
     try {
-      const credentials = { email, password }
+      const credentials = Object.fromEntries(new FormData(event.currentTarget))
       if (registering) await post<Schemas["UserOut"]>("/auth/register", credentials)
-      const { access_token } = await post<Schemas["TokenOut"]>("/auth/login", credentials)
-      settoken(access_token)
+      const token = await post<Schemas["TokenOut"]>("/auth/login", credentials)
+      settoken(token.access_token)
       navigate("/", { replace: true })
     } catch (error) {
-      setfailure(error instanceof ApiError ? error : new ApiError(0, "network", "Cannot reach the server"))
+      setFailure(error instanceof Error ? error : new Error("Cannot reach the server"))
     } finally {
-      setbusy(false)
+      setBusy(false)
     }
   }
 
   return (
-    <main className="flex min-h-svh items-center justify-center p-6">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>{registering ? "Create an account" : "Sign in"}</CardTitle>
-          <CardDescription>Ask questions about your team's documents.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form className="flex flex-col gap-4" onSubmit={submit}>
-            <div className="flex flex-col gap-2">
+    <main className="grid min-h-svh gap-6 p-4 md:grid-cols-2 md:p-5">
+      <section className="relative flex flex-col justify-center px-3 py-4 sm:px-8 md:py-24">
+        <header className="absolute top-3 left-3 sm:left-8 sm:top-6"><Brand /></header>
+        <div className="mx-auto w-full max-w-[360px] py-16 md:py-0">
+          <h1 className="font-heading text-[2.65rem] leading-tight font-medium tracking-tight">
+            {registering ? "Create an account" : "Welcome back"}
+          </h1>
+          <p className="mt-1 text-[15px] text-muted-foreground">
+            {registering ? "Start a workspace for your documents." : "Sign in to your Tome workspace."}
+          </p>
+          <form className="mt-9 flex flex-col gap-5" onSubmit={submit}>
+            <div className="grid gap-2">
               <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(event) => setemail(event.target.value)}
-              />
+              <Input id="email" name="email" type="email" placeholder="you@example.com" required autoComplete="email" />
             </div>
-            <div className="flex flex-col gap-2">
+            <div className="grid gap-2">
               <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                required
-                minLength={8}
-                autoComplete={registering ? "new-password" : "current-password"}
-                value={password}
-                onChange={(event) => setpassword(event.target.value)}
-              />
+              <div className="relative">
+                <Input
+                  id="password" name="password" type={visible ? "text" : "password"}
+                  required minLength={8} className="pr-12"
+                  placeholder={registering ? "At least 8 characters" : "Enter your password"}
+                  autoComplete={registering ? "new-password" : "current-password"}
+                />
+                <Button
+                  type="button" size="icon" variant="ghost"
+                  className="absolute top-1.5 right-1.5 text-muted-foreground"
+                  aria-label={visible ? "Hide password" : "Show password"}
+                  onClick={() => setVisible(!visible)}
+                >
+                  {visible ? <EyeOff /> : <Eye />}
+                </Button>
+              </div>
             </div>
-            {failure && <Failed title="That did not work" failure={failure} />}
-            <Button type="submit" disabled={busy}>
-              {busy && <Spinner />}
+            {failure && <Failed title={registering ? "Could not create account" : "Could not sign in"} failure={failure} />}
+            <Button type="submit" disabled={busy} className="mt-1 h-11 rounded-xl">
               {registering ? "Create account" : "Sign in"}
-            </Button>
-            <Button
-              type="button"
-              variant="link"
-              onClick={() => {
-                setregistering(!registering)
-                setfailure(null)
-              }}
-            >
-              {registering ? "I already have an account" : "Create an account"}
+              {busy ? <Spinner /> : <ArrowRight />}
             </Button>
           </form>
-        </CardContent>
-      </Card>
+          <p className="mt-6 text-center text-sm text-muted-foreground">
+            {registering ? "Already have an account?" : "New to Tome?"}{" "}
+            <Button
+              variant="link" className="h-auto p-0 font-semibold" disabled={busy}
+              onClick={() => {
+                setRegistering(!registering)
+                setVisible(false)
+                setFailure(undefined)
+              }}
+            >
+              {registering ? "Sign in" : "Create an account"}
+            </Button>
+          </p>
+        </div>
+      </section>
+      <div aria-hidden className="relative hidden overflow-hidden rounded-3xl md:block">
+        <img src="/lake.webp" alt="" className="absolute inset-0 size-full object-cover dark:brightness-75" />
+      </div>
     </main>
   )
 }

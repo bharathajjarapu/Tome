@@ -96,7 +96,8 @@ at least `RERANK_TOP_N` candidates when available.
 
 `POST /projects/{id}/chat` stores the question. `GET /projects/{id}/chat/stream` answers it as SSE:
 `message_start`, `citation`..., `token`..., `message_end`. The answer and its citations are saved
-once the stream ends. Failures send one `error` event with a generic message; details go to the log.
+once the stream ends. Provider rate limits and timeouts send a single `error` event.
+The SDK has automatic retries disabled. **Try again** reopens the same saved question.
 Only the owner can read a conversation. A pending or completed answer returns 409 on retry.
 Failed streams release their claim. Active streams renew it as tokens arrive. After a crash,
 the claim expires after `ANSWER_MINUTES` (default 5), independently of ingestion retries.

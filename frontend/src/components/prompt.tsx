@@ -2,34 +2,32 @@ import { useRef, useState } from "react"
 import { ArrowUp, Paperclip } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 
-/**
- * The chat input. Hand-written because there is nothing to select: the backend serves one model
- * and has no per-message attachment, so this is a textarea, an attach button and a send button.
- */
+/** Keep drafts editable during indexing and while a response streams. */
 export function Prompt({
-  busy,
-  onsend,
-  onattach,
+  ready, busy, uploading, onsend, onattach,
 }: {
+  ready: boolean
   busy: boolean
+  uploading: boolean
   onsend: (question: string) => void
   onattach: (file: File) => void
 }) {
-  const [question, setquestion] = useState("")
+  const [question, setQuestion] = useState("")
   const picker = useRef<HTMLInputElement>(null)
-  const ready = question.trim().length > 0 && !busy
+  const enabled = ready && !busy && !!question.trim()
 
   function send() {
-    if (!ready) return
+    if (!enabled) return
     onsend(question.trim())
-    setquestion("")
+    setQuestion("")
   }
 
   return (
     <form
-      className="rounded-2xl border bg-card p-2 shadow-xs focus-within:border-ring"
+      className="rounded-3xl bg-muted p-3 transition-colors focus-within:bg-accent/65"
       onSubmit={(event) => {
         event.preventDefault()
         send()
@@ -38,9 +36,9 @@ export function Prompt({
       <Textarea
         value={question}
         aria-label="Question"
-        placeholder="Ask about this project's documents"
-        className="max-h-48 min-h-9 resize-none border-0 bg-transparent px-1.5 py-1.5 focus-visible:ring-0 dark:bg-transparent"
-        onChange={(event) => setquestion(event.target.value)}
+        placeholder="Ask about your documents…"
+        className="max-h-48 min-h-12 px-2 py-1"
+        onChange={(event) => setQuestion(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault()
@@ -48,30 +46,21 @@ export function Prompt({
           }
         }}
       />
-      <div className="flex items-center justify-between gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Attach a document"
-          onClick={() => picker.current?.click()}
-        >
-          <Paperclip />
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <Button type="button" variant="ghost" size="sm" className="h-9 rounded-full text-muted-foreground"
+          disabled={uploading} onClick={() => picker.current?.click()}>
+          {uploading ? <Spinner /> : <Paperclip />} {uploading ? "Uploading…" : "Attach file"}
         </Button>
         <input
-          ref={picker}
-          type="file"
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden="true"
+          ref={picker} type="file" hidden
           onChange={(event) => {
             const file = event.target.files?.[0]
             if (file) onattach(file)
             event.target.value = ""
           }}
         />
-        <Button type="submit" size="icon-sm" disabled={!ready} aria-label="Send question">
-          <ArrowUp />
+        <Button type="submit" size="icon-lg" className="rounded-full" disabled={!enabled} aria-label="Send question">
+          {busy ? <Spinner /> : <ArrowUp className="size-5" />}
         </Button>
       </div>
     </form>

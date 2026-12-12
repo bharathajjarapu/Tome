@@ -13,14 +13,15 @@ export function useChat(
 ) {
   const client = useQueryClient()
   const [pending, setPending] = useState<Message[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ message: string; question: string; stored?: Schemas["ChatOut"] }>()
   const inflight = useRef<AbortController | null>(null)
 
   useEffect(() => () => inflight.current?.abort(), [])
 
   const ask = useCallback(
-    async (question: string) => {
-      setError(null)
+    async (question: string, stored?: Schemas["ChatOut"]) => {
+      if (inflight.current) return
+      setError(undefined)
       let prompt: Message = { id: "prompt", role: "user", content: question, citations: [] }
       let reply: Message = { id: "reply", role: "assistant", content: "", citations: [] }
       setPending([prompt, reply])
@@ -29,15 +30,16 @@ export function useChat(
       let thread = conversationid
       let paint: number | undefined
       try {
-        const started = await post<Schemas["ChatOut"]>(`/projects/${projectid}/chat`, {
+        // A failed stream can reuse the saved question without posting it twice.
+        stored ??= await post<Schemas["ChatOut"]>(`/projects/${projectid}/chat`, {
           question,
           conversation_id: thread ?? null,
         })
-        thread = started.conversation_id
-        prompt = { ...prompt, id: started.message_id }
+        thread = stored.conversation_id
+        prompt = { ...prompt, id: stored.message_id }
         let saved: string | undefined
         for await (const frame of sse(
-          `/projects/${projectid}/chat/stream?message_id=${started.message_id}`,
+          `/projects/${projectid}/chat/stream?message_id=${prompt.id}`,
           controller.signal,
         )) {
           const data: unknown = JSON.parse(frame.data)
@@ -63,21 +65,27 @@ export function useChat(
         if (!saved) throw new Error("The answer ended before it was finished")
 
         setPending([prompt, reply])
-        client.setQueryData<Conversation>(["conversation", thread], (current) => ({
-          id: started.conversation_id,
+        const id = thread
+        client.setQueryData<Conversation>(["conversation", id], (current) => ({
+          id,
           project_id: projectid,
-          messages: [...(current?.messages ?? []), prompt, reply],
+          messages: [...(current?.messages ?? []).filter((turn) => turn.id !== prompt.id), prompt, reply],
         }))
         if (!conversationid) client.invalidateQueries({ queryKey: ["conversations", projectid] })
         onstarted(thread)
       } catch (failure) {
         if (!controller.signal.aborted) {
-          setError(failure instanceof Error ? failure.message : "The answer could not be streamed")
+          setError({
+            message: failure instanceof Error ? failure.message : "The answer could not be streamed",
+            question,
+            stored,
+          })
         }
         if (thread) client.invalidateQueries({ queryKey: ["conversation", thread] })
         client.invalidateQueries({ queryKey: ["conversations", projectid] })
         setPending([])
       } finally {
+        inflight.current = null
         if (paint !== undefined) cancelAnimationFrame(paint)
       }
     },

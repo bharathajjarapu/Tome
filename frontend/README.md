@@ -39,8 +39,9 @@ sequenceDiagram
   API-->>Chat: message_end
 ```
 
-Tokens render through Streamdown as they arrive; citations fold under the answer. Leaving the page
-aborts the stream.
+Chat loads on demand. Streamdown renders tokens as they arrive. Select a citation to see
+its passage. Leaving the page aborts the stream. After a stream fails, **Try again** reuses
+the saved question without posting it twice.
 
 ## Requirements
 
@@ -80,6 +81,9 @@ Run it with the rest of the stack from the repository root: `docker compose up -
 
 ## Types
 
+The schema generator uses the TypeScript 5 compiler API. Keep TypeScript on 5.9 until
+`openapi-typescript` supports the newer compiler.
+
 `src/api/types.ts` is generated from the backend's OpenAPI schema and committed, so a backend change
 breaks the build rather than production. Regenerate it with the backend running:
 
@@ -95,9 +99,7 @@ pnpm build        # tsc -b && vite build
 pnpm lint
 ```
 
-Vitest covers the two pieces of real logic: parsing Server-Sent Events out of a byte stream, and
-turning the backend's one error shape into one `ApiError`. Everything else is verified in a real
-browser against a running backend, because that is the level at which "it works" is decided.
+Vitest covers stream parsing, citation links, API errors, polling intervals and authentication state.
 
 ## Layout
 

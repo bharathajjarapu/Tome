@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Callable
+from datetime import datetime
 from io import BytesIO
 
 import pytest
@@ -35,6 +36,8 @@ def test_upload_queues_a_job(client: TestClient, signup: Callable[..., Account],
     body = r.json()
     assert body["state"] == State.uploaded
     assert body["filename"] == "notes.pdf"
+    listing = client.get(f"/projects/{projectid}/documents", headers=account.headers).json()
+    assert datetime.fromisoformat(listing[0]["created_at"]).tzinfo is not None
 
     doc = db.scalars(select(Document)).one()
     assert doc.sha256 and doc.storage_key

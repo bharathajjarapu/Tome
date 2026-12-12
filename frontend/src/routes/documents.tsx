@@ -28,9 +28,9 @@ export function DocumentsPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 overflow-y-auto p-6">
+    <section className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 overflow-y-auto px-5 py-6 sm:py-10">
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-medium">Documents</h1>
+        <h1 className="font-heading text-3xl font-medium tracking-tight sm:text-4xl">Documents</h1>
         <Button disabled={upload.isPending} onClick={() => choose()}>
           <Upload /> Upload
         </Button>
@@ -55,12 +55,12 @@ export function DocumentsPage() {
       {docs.data?.length === 0 ? (
         <Empty>
           <EmptyHeader>
-            <EmptyMedia variant="icon">
+            <EmptyMedia variant="icon" className="size-14 rounded-2xl bg-accent text-primary">
               <Upload />
             </EmptyMedia>
-            <EmptyTitle>No documents yet</EmptyTitle>
+            <EmptyTitle className="text-2xl">No documents yet</EmptyTitle>
             <EmptyDescription>
-              Upload one and it will be indexed in the background. Answers only come from these.
+              Upload a file to make it available in project chat.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -69,6 +69,6 @@ export function DocumentsPage() {
           <Documents projectid={projectid} docs={docs.data} choose={choose} busy={upload.isPending} />
         )
       )}
-    </main>
+    </section>
   )
 }

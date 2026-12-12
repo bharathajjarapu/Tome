@@ -29,8 +29,8 @@ export function Preview({
       >
         {children}
       </SheetTrigger>
-      <SheetContent className="w-full sm:max-w-lg">
-        <SheetHeader className="border-b pr-12">
+      <SheetContent className="data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
+        <SheetHeader className="px-6 pt-6 pr-12">
           <SheetTitle className="break-words">{title}</SheetTitle>
           <SheetDescription>Indexed text · overlapping passages</SheetDescription>
         </SheetHeader>
@@ -50,22 +50,22 @@ function Reader({ id, chunk }: Target) {
   const { section, position, total, text, chunk_id } = preview.data
   return (
     <>
-      <article key={chunk_id} className="min-h-0 flex-1 overflow-y-auto px-5 leading-7 break-words">
+      <article key={chunk_id} className="min-h-0 flex-1 overflow-y-auto px-6 leading-7 break-words">
         {section && <h3 className="mb-3 font-medium">{section}</h3>}
         <p className="whitespace-pre-wrap">
           {chunk === chunk_id ? (
-            <mark className="bg-amber-200/60 text-inherit dark:bg-amber-500/25">{text}</mark>
+            <mark className="bg-accent text-inherit">{text}</mark>
           ) : text}
         </p>
       </article>
-      <div className="flex items-center justify-between border-t p-4 text-xs text-muted-foreground">
+      <div className="flex items-center justify-between p-4 text-xs text-muted-foreground">
         {position && total ? (
           <>
-            <Button size="sm" variant="outline" disabled={position === 1} onClick={() => setPage(position - 1)}>
+            <Button size="sm" variant="secondary" disabled={position === 1} onClick={() => setPage(position - 1)}>
               Previous
             </Button>
             Passage {position} of {total}
-            <Button size="sm" variant="outline" disabled={position === total} onClick={() => setPage(position + 1)}>
+            <Button size="sm" variant="secondary" disabled={position === total} onClick={() => setPage(position + 1)}>
               Next
             </Button>
           </>

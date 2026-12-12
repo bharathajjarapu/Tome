@@ -268,7 +268,10 @@ export interface components {
     schemas: {
         /** Body_upload_projects__project_id__documents_post */
         Body_upload_projects__project_id__documents_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** ChatIn */

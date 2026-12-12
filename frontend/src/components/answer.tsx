@@ -33,7 +33,7 @@ export const Sources = memo(function Sources({ sources, names, content }: Eviden
           const name = title(source, names)
           const label = source.number ? `【${source.number}】` : ""
           return (
-            <figure key={source.chunk_id} className="rounded-lg border bg-card px-3 py-2 text-xs">
+            <figure key={source.chunk_id} className="rounded-xl bg-muted px-4 py-3 text-xs">
               <figcaption>
                 <Preview id={source.document_id} title={name} chunk={source.chunk_id}>
                   {label} {name}
@@ -73,7 +73,7 @@ function renderers(names: Map<string, string>, sources: Source[]): ComponentProp
             title={title(source, names)}
             chunk={source.chunk_id}
           >
-            <sup className="rounded bg-muted px-1 text-xs">{source.number}</sup>
+            <sup className="rounded bg-accent px-1 text-xs text-primary">{source.number}</sup>
           </Preview>
         )
       })

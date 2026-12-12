@@ -3,7 +3,6 @@ import { Eye, FileText, Trash2, TriangleAlert, Upload } from "lucide-react"
 import { indexing, useDeleteDocument, type Doc } from "@/api/queries"
 import { Preview } from "@/components/preview"
 import { Failed } from "@/components/states"
-import { Button } from "@/components/ui/button"
 import {
   Attachment,
   AttachmentAction,
@@ -27,7 +26,7 @@ const SHOWN = {
 const SAYS = {
   uploaded: "Queued",
   processing: "Indexing",
-  indexed: "Ready to answer questions",
+  indexed: "Ready",
   failed: "Failed",
 } as const
 
@@ -54,28 +53,19 @@ export function Documents({
         versions.sort((left, right) => right.version - left.version)
         const current = versions.find((doc) => doc.state === "indexed")
         return (
-          <section key={series} className="flex flex-col gap-1">
-            <Button
-              variant="ghost"
-              size="xs"
-              className="self-end"
-              disabled={busy}
-              onClick={() => choose(versions[0].id)}
-            >
-              <Upload /> Upload version
-            </Button>
-            <AttachmentGroup className="flex-col overflow-x-visible *:data-[slot=attachment]:w-full">
-              {versions.map((doc) => (
-                <Version
-                  key={doc.id}
-                  doc={doc}
-                  archived={doc.state === "indexed" && doc !== current}
-                  busy={remove.isPending && remove.variables === doc.id}
-                  remove={() => remove.mutate(doc.id)}
-                />
-              ))}
-            </AttachmentGroup>
-          </section>
+          <AttachmentGroup key={series} className="flex-col overflow-x-visible *:data-[slot=attachment]:w-full">
+            {versions.map((doc) => (
+              <Version
+                key={doc.id}
+                doc={doc}
+                archived={doc.state === "indexed" && doc !== current}
+                upload={doc === versions[0] ? () => choose(doc.id) : undefined}
+                uploading={busy}
+                busy={remove.isPending && remove.variables === doc.id}
+                remove={() => remove.mutate(doc.id)}
+              />
+            ))}
+          </AttachmentGroup>
         )
       })}
     </>
@@ -83,16 +73,18 @@ export function Documents({
 }
 
 /** Preview or delete just this version. */
-function Version({ doc, archived, busy, remove }: {
+function Version({ doc, archived, upload, uploading, busy, remove }: {
   doc: Doc
   archived: boolean
+  upload?: () => void
+  uploading: boolean
   busy: boolean
   remove: () => void
 }) {
   const title = `${doc.filename} · v${doc.version}`
   return (
-    <Attachment state={SHOWN[doc.state]}>
-      <AttachmentMedia>
+    <Attachment state={SHOWN[doc.state]} className="flex-nowrap rounded-2xl bg-muted/70 p-3!">
+      <AttachmentMedia className="bg-background text-primary">
         {indexing(doc) ? (
           <Spinner />
         ) : doc.state === "failed" ? (
@@ -102,25 +94,37 @@ function Version({ doc, archived, busy, remove }: {
         )}
       </AttachmentMedia>
       <AttachmentContent>
-        <AttachmentTitle>{title}</AttachmentTitle>
+        <AttachmentTitle title={title}>{doc.filename}</AttachmentTitle>
         <AttachmentDescription>
-          {archived ? "Previous version" : doc.error ?? SAYS[doc.state]}
+          v{doc.version} · {archived ? "Previous version" : doc.error ?? SAYS[doc.state]}
         </AttachmentDescription>
       </AttachmentContent>
-      <AttachmentActions>
+      <AttachmentActions className="gap-1 text-muted-foreground">
+        {upload && (
+          <AttachmentAction
+            size="sm"
+            aria-label={`Upload version of ${doc.filename}`}
+            title="Upload version"
+            onClick={upload}
+            disabled={uploading}
+          >
+            <Upload /><span className="hidden sm:inline">Upload version</span>
+          </AttachmentAction>
+        )}
         {doc.state === "indexed" && (
           <Preview id={doc.id} title={title}>
-            <Eye className="mx-1 size-4" />
+            <Eye className="m-2 size-4" />
           </Preview>
         )}
         <AttachmentAction
+          size="icon"
           aria-label={`Delete ${title}`}
           disabled={busy}
           onClick={() => {
             if (window.confirm(`Delete ${title} and its saved citations?`)) remove()
           }}
         >
-          <Trash2 />
+          <Trash2 className="size-4" />
         </AttachmentAction>
       </AttachmentActions>
     </Attachment>

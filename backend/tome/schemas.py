@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -51,6 +51,12 @@ class DocumentOut(BaseModel):
     state: State
     error: str | None = None
     created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def timestamp(cls, value: datetime) -> datetime:
+        """Restore the UTC offset SQLite drops so browsers can time polling."""
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 class Passage(BaseModel):
