@@ -81,11 +81,8 @@ Run it with the rest of the stack from the repository root: `docker compose up -
 
 ## Types
 
-The schema generator uses the TypeScript 5 compiler API. Keep TypeScript on 5.9 until
-`openapi-typescript` supports the newer compiler.
-
-`src/api/types.ts` is generated from the backend's OpenAPI schema and committed, so a backend change
-breaks the build rather than production. Regenerate it with the backend running:
+The app builds with TypeScript 7. The optional generator runs separately with `pnpm dlx`.
+With the backend running, regenerate `src/api/types.ts` after API changes and commit the result.
 
 ```bash
 pnpm types
