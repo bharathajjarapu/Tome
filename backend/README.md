@@ -70,6 +70,22 @@ flowchart LR
 Every query filters on `team_id` and `project_id`, both indexed in Qdrant. `rag/store.py` holds the
 only retriever and requires both ids, so an unscoped search cannot be built.
 
+### Versions and evidence
+
+- Add `?previous={document_id}` to a document upload to append to that project's existing
+  version history. Each version has its own ID. Chat selects the highest indexed version in
+  each series before searching.
+- `GET /documents/{document_id}/preview?position=1` returns one passage in reading order.
+  Use `?chunk={chunk_id}` for an exact citation. Older indexes lack positions, so they offer
+  a sample or a specific cited passage. Upload a new version to enable ordered browsing.
+- Each selected passage keeps its original search rank, final number and raw reranker score.
+  The model receives the numbered passages. A marker indicates a reference and does not
+  establish that the claim is true.
+- `PUT /conversations/{conversation_id}/messages/{message_id}/feedback` accepts
+  `{"helpful": true}`, `false` for a negative rating or `null` to clear the value.
+  Only the conversation owner can rate an assistant message. Ratings are stored for review
+  and do not automatically change ranking or train a model.
+
 ### Streaming
 
 `POST /projects/{id}/chat` stores the question. `GET /projects/{id}/chat/stream` answers it as SSE:

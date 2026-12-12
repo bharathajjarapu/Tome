@@ -65,9 +65,12 @@ Documents page, or with the paperclip in the chat input — either way it lands 
 and the worker indexes it in the background. The panel shows it move from queued to indexing to
 ready, then stops polling.
 
-Ask a question and the answer streams in token by token, with the passages it was built from folded
-underneath. A question the documents do not cover is refused rather than guessed. Past
-conversations are listed in the sidebar and survive a reload; the thread lives in the URL.
+Ask a question and open a numbered marker to see the highlighted passage in its document.
+**Inspect retrieval** shows the passages sent to the model, including ones it did not cite.
+Use the thumbs to rate a saved answer. Select the same rating again to clear it.
+
+On the Documents page, **Upload version** adds a revision to a file's history. The eye icon
+opens the indexed text. Older conversations still point to their original versions.
 
 ## Container
 

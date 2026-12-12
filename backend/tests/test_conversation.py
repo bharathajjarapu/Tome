@@ -10,7 +10,7 @@ from alembic import command
 from tests.conftest import Account
 from tests.test_chat import ask
 from tests.test_stream import seed
-from tests.test_upload import make_project
+from tests.test_upload import make_project, upload
 from tome.models import Answer, Membership, Message, Role
 
 QUESTION = "How long are logs kept?"
@@ -22,6 +22,8 @@ def test_backfill(
     """Link legacy replies while leaving unanswered follow-ups available."""
     account = signup()
     project = make_project(client, account)
+    for _ in range(2):
+        upload(client, account, project, "notes.md", b"Same filename")
     first = ask(client, account, project, QUESTION)
     thread = uuid.UUID(first["conversation_id"])
     reply = Message(conversation_id=thread, role=Role.assistant, content="Ninety days.")
@@ -32,6 +34,9 @@ def test_backfill(
     command.downgrade(schema, "7c1e5a9b2f40")
     command.upgrade(schema, "head")
 
+    docs = client.get(f"/projects/{project}/documents", headers=account.headers).json()
+    assert len({doc["series"] for doc in docs}) == 2
+    assert all(doc["version"] == 1 for doc in docs)
     link = db.scalars(select(Answer)).one()
     assert link.question_id == uuid.UUID(first["message_id"])
     assert link.reply_id == reply.id

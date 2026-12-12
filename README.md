@@ -11,7 +11,9 @@ https://github.com/user-attachments/assets/2b87ba96-1002-4152-8b65-0e91cc6828f5
 - Background ingestion: PDF, DOCX, PPTX, XLSX, EPUB, CSV, Markdown, text
 - Hybrid retrieval, dense and BM25, fused then reranked by a cross-encoder
 - Follow-up questions rewritten from the conversation before retrieval
-- Token streaming over SSE, citations to document and section
+- Streamed answers with inline citations that open the highlighted passage
+- Retrieval inspector with search rank, reranked position and cross-encoder score
+- Document version history and private helpfulness ratings
 - Conversations persisted and reopenable
 
 ## Stack
@@ -69,8 +71,16 @@ flowchart LR
   LLM --> Stream
 ```
 
-Both searches take the top 30 within the caller's project, fusion blends them, the reranker keeps
-6, and the model answers from those passages only.
+Both searches take the top 30 from the latest indexed versions in the project. Fusion blends
+the results and the reranker keeps up to six passages. Tome asks the model to cite each claim
+with a marker such as `【1】`. Open a marker to read the indexed text or use **Inspect retrieval**
+to compare the selected passages. Scores describe relevance. Checking whether a passage actually
+supports a claim still takes judgment.
+
+**Upload version** keeps previous files available for older citations. A normal upload starts
+an independent history, even with the same filename. A pending or failed revision leaves the
+last ready version in use. Deleting a version removes its citations and makes the newest
+remaining ready version searchable.
 
 ## Quick start
 
