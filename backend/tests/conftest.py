@@ -1,19 +1,30 @@
 import os
 import pathlib
 import tempfile
+import uuid
 
-# Set before any app import: settings are read at import time.
-# Point TEST_DATABASE_URL at a Postgres instance to run the same suite against it.
-_tmpdb = os.path.join(tempfile.mkdtemp(prefix="tome-test-"), "test.db")
-os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", f"sqlite+pysqlite:///{_tmpdb}")
-# Local Qdrant, in process. Point TEST_QDRANT_URL at a server to run against one.
+from sqlalchemy.engine import make_url
+
+# Configure isolated stores before importing Tome.
+folder = pathlib.Path(tempfile.mkdtemp(prefix="tome-"))
+name = f"test_{uuid.uuid4().hex}"
+url = os.environ.get("TEST_DATABASE_URL")
+if url:
+    database = make_url(url)
+    if database.get_backend_name() != "postgresql" or not database.database:
+        raise ValueError("TEST_DATABASE_URL must name a PostgreSQL database")
+    if not database.database.endswith("_test"):
+        raise ValueError("TEST_DATABASE_URL must name a PostgreSQL database ending in _test")
+    database = database.update_query_dict({"options": f"-csearch_path={name}"})
+    os.environ["DATABASE_URL"] = database.render_as_string(hide_password=False)
+else:
+    os.environ["DATABASE_URL"] = f"sqlite+pysqlite:///{folder}/test.db"
 os.environ["QDRANT_URL"] = os.environ.get("TEST_QDRANT_URL", ":memory:")
-os.environ.setdefault("UPLOAD_DIR", tempfile.mkdtemp(prefix="tome-uploads-"))
-os.environ.setdefault("LLM_API_KEY", "test-key")
-os.environ.setdefault("LLM_MODEL", "test-model")
-os.environ.setdefault("LLM_BASE_URL", "http://llm.test/v1")
-# At least 32 bytes: a shorter HMAC key is below what SHA256 wants (RFC 7518 3.2).
-os.environ.setdefault("JWT_SECRET", "test-secret-long-enough-for-sha256")
+os.environ["UPLOAD_DIR"] = str(folder)
+os.environ["LLM_API_KEY"] = "test-key"
+os.environ["LLM_MODEL"] = "test-model"
+os.environ["LLM_BASE_URL"] = "http://llm.test/v1"
+os.environ["JWT_SECRET"] = "test-secret-long-enough-for-sha256"
 
 from collections.abc import Callable, Iterator  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
@@ -30,6 +41,7 @@ from llama_index.core.llms.callbacks import llm_completion_callback  # noqa: E40
 from llama_index.core.llms.custom import CustomLLM  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
+from sqlalchemy.schema import CreateSchema, DropSchema  # noqa: E402
 
 from alembic import command  # noqa: E402
 from tome.core.db import SessionLocal, engine  # noqa: E402
@@ -37,6 +49,7 @@ from tome.models import Base, Membership, Project, Team, User  # noqa: E402
 from tome.rag import chat as ragchat  # noqa: E402
 from tome.rag import store  # noqa: E402
 
+store.COLLECTION = name
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
@@ -44,9 +57,17 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 def schema() -> Iterator[None]:
     """Build the schema from the migrations, so every run exercises them."""
     cfg = Config(ROOT / "alembic.ini")
-    command.upgrade(cfg, "head")
-    yield
-    command.downgrade(cfg, "base")
+    if url:
+        with engine.begin() as conn:
+            conn.execute(CreateSchema(name))
+    try:
+        command.upgrade(cfg, "head")
+        yield
+        command.downgrade(cfg, "base")
+    finally:
+        if url:
+            with engine.begin() as conn:
+                conn.execute(DropSchema(name, cascade=True))
 
 
 @pytest.fixture(autouse=True)

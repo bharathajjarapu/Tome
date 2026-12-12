@@ -74,6 +74,10 @@ Both searches take the top 30 within the caller's project, fusion blends them, t
 
 ## Quick start
 
+Generate `JWT_SECRET` with `openssl rand -hex 32`. For existing Qdrant 1.12 volumes, back up
+first and [upgrade one minor version at a time](https://qdrant.tech/documentation/faq/qdrant-fundamentals/#do-you-guarantee-compatibility-across-versions)
+before starting the 1.19 image.
+
 Everything in containers, served on http://localhost:8080:
 
 ```bash

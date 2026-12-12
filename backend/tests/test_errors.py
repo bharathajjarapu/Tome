@@ -1,14 +1,33 @@
 import logging
 from collections.abc import Callable
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from tests.conftest import Account
 from tests.test_worker import queue
 from tome.core import errors
-from tome.worker import process_job
+from tome.core.config import Settings
+from tome.worker import tick
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("JWT_SECRET", "short"),
+        ("LLM_API_KEY", " "),
+        ("MAX_ATTEMPTS", "0"),
+        ("CHUNK_OVERLAP", "512"),
+    ],
+)
+def test_settings(key: str, value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CHUNK_SIZE", "512")
+    monkeypatch.setenv(key, value)
+    with pytest.raises(ValidationError):
+        Settings()
 
 
 def test_a_known_failure_uses_the_error_shape(
@@ -51,7 +70,7 @@ def test_a_failing_ingestion_logs_both_ids(
 ) -> None:
     job = queue(client, signup(), "broken.pdf", b"%PDF-1.4 not a pdf", db)
     with caplog.at_level(logging.ERROR):
-        process_job(job.id)
+        assert tick()
 
     assert str(job.id) in caplog.text
     assert str(job.document_id) in caplog.text

@@ -9,7 +9,7 @@ from tests.conftest import Account
 from tests.test_stream import data, events, stream
 from tests.test_upload import make_project, upload
 from tome.models import State
-from tome.worker import claim, process_job
+from tome.worker import tick
 
 HANDBOOK = b"""# Support
 
@@ -26,9 +26,7 @@ def test_upload_to_cited_answer(
     projectid = make_project(client, account)
     documentid = upload(client, account, projectid, "support.md", HANDBOOK).json()["id"]
 
-    jobid = claim()
-    assert jobid is not None
-    process_job(jobid)
+    assert tick()
 
     status = client.get(f"/documents/{documentid}/status", headers=account.headers).json()
     assert status["state"] == State.indexed
@@ -43,10 +41,6 @@ def test_upload_to_cited_answer(
     assert "fifteen minutes" in cited["snippet"]
 
 
-
-
-
-
 def test_a_deleted_document_stops_answering(
     client: TestClient, signup: Callable[..., Account], fakellm: list[str]
 ) -> None:
@@ -55,9 +49,7 @@ def test_a_deleted_document_stops_answering(
     projectid = make_project(client, account)
     documentid = upload(client, account, projectid, "support.md", HANDBOOK).json()["id"]
 
-    jobid = claim()
-    assert jobid is not None
-    process_job(jobid)
+    assert tick()
 
     question = "When do we page the on-call engineer?"
     assert data(stream(client, account, projectid, question), "citation")

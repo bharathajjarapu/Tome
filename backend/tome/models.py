@@ -138,6 +138,18 @@ class Message(Base):
     created_at: Mapped[datetime] = created()
 
 
+class Answer(Base):
+    __tablename__ = "answers"
+
+    question_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    reply_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), unique=True
+    )
+    claimed_at: Mapped[datetime] = created()
+
+
 class Citation(Base):
     __tablename__ = "citations"
 

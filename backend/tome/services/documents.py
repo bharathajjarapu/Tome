@@ -20,10 +20,15 @@ def create(db: Session, projectid: uuid.UUID, filename: str, data: bytes) -> Doc
         sha256=hashlib.sha256(data).hexdigest(),
         state=State.uploaded,
     )
-    db.add(doc)
-    db.flush()
-    db.add(IngestionJob(document_id=doc.id, state=State.uploaded))
-    db.commit()
+    try:
+        db.add(doc)
+        db.flush()
+        db.add(IngestionJob(document_id=doc.id, state=State.uploaded))
+        db.commit()
+    except Exception:
+        db.rollback()
+        storage.delete(key)
+        raise
     return doc
 
 
@@ -37,7 +42,8 @@ def listfor(db: Session, projectid: uuid.UUID) -> Sequence[Document]:
 
 def delete(db: Session, doc: Document) -> None:
     """Remove the file, the chunks, and the rows."""
+    db.delete(doc)
+    db.flush()
     store.forget(doc.id)
     storage.delete(doc.storage_key)
-    db.delete(doc)
     db.commit()

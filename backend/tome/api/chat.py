@@ -26,17 +26,11 @@ def stream(
     message = answer.find(db, project.id, user.id, message_id)
     if message is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
-    # A reload or a retry must not pay for the same answer twice, nor store it twice.
-    if answer.answered(db, message):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Message already answered")
-    events = answer.events(
-        message.content,
-        project.team_id,
-        project.id,
-        message.conversation_id,
-        message.id,
-        answer.history(db, message.conversation_id, message.id),
-    )
+    thread = answer.history(db, message.conversation_id, message.id)
+    pending = answer.claim(db, message.id)
+    if pending is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Answer in progress or complete")
+    events = answer.events(message, project.team_id, project.id, pending, thread)
     # The stream can run for a minute; it must not hold a pooled connection that long.
     # The answer is persisted on a session of its own.
     db.close()

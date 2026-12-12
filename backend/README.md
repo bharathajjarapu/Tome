@@ -42,8 +42,8 @@ flowchart LR
   their header in every chunk. Each chunk carries document name and section.
 - **Embed** writes dense and sparse vectors in batches of 128.
 - A failure drops the document's chunks and retries up to `MAX_ATTEMPTS`, then marks it `failed`.
-- A job left `processing` past `STALE_MINUTES` lost its worker; it is claimed again and the crash
-  counts as an attempt, so a file that kills the worker cannot loop forever.
+- Workers renew claims before each batch. After `STALE_MINUTES` without progress another worker
+  can retry. Chat checks each candidate against the completed attempt before reranking.
 
 ### Retrieval
 
@@ -75,7 +75,8 @@ only retriever and requires both ids, so an unscoped search cannot be built.
 `POST /projects/{id}/chat` stores the question. `GET /projects/{id}/chat/stream` answers it as SSE:
 `message_start`, `token`..., `citation`..., `message_end`. The answer and its citations are saved
 once the stream ends. Failures send one `error` event with a generic message; details go to the log.
-A question already answered returns 409, so a reload never pays for the same answer twice.
+Only the owner can read a conversation. A pending or completed answer returns 409 on retry.
+Failed streams release their claim. After a crash, pending claims expire after `STALE_MINUTES`.
 
 ## Requirements
 
@@ -91,12 +92,12 @@ uv sync
 cp .env.example .env
 ```
 
-Fill three values in `.env`; the rest of the file already points at the Docker services.
+Fill in the model and API key. Generate a signing secret with `openssl rand -hex 32` and
+paste its output into `JWT_SECRET` in `.env`. The signing key must be at least 32 bytes.
 
 ```
 LLM_API_KEY=sk-...
 LLM_MODEL=gpt-4o-mini
-JWT_SECRET=$(openssl rand -hex 32)
 ```
 
 Start Postgres and Qdrant from the repository root, then create the schema:
@@ -111,7 +112,7 @@ With Podman and no compose plugin, the same two services:
 ```bash
 podman run -d --name tome-postgres -p 5432:5432 \
   -e POSTGRES_USER=tome -e POSTGRES_PASSWORD=tome -e POSTGRES_DB=tome docker.io/library/postgres:17-alpine
-podman run -d --name tome-qdrant -p 6333:6333 docker.io/qdrant/qdrant:v1.12.4
+podman run -d --name tome-qdrant -p 6333:6333 docker.io/qdrant/qdrant:v1.19.0
 ```
 
 ## Run
@@ -186,11 +187,12 @@ uv run ruff check .
 uv run mypy tome
 ```
 
-The suite runs against SQLite and an in-process Qdrant by default, so it needs no Docker. Point it
-at the real services to run the same tests against them:
+Tests default to temporary SQLite and in-memory Qdrant. For integration tests, use a dedicated
+PostgreSQL database ending in `_test` with schema creation privileges. Each run creates its own
+schema and Qdrant collection and removes them during teardown.
 
 ```bash
-TEST_DATABASE_URL=postgresql+psycopg://tome:tome@localhost:5432/tome \
+TEST_DATABASE_URL=postgresql+psycopg://tome:tome@localhost:5432/tome_test \
 TEST_QDRANT_URL=http://localhost:6333 uv run pytest
 ```
 

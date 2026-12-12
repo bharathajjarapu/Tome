@@ -28,8 +28,7 @@ NUMBER = re.compile(r"^[\d.,%+\-/ ]*\d[\d.,%+\-/ ]*$")
 # header block is found rather than assumed. Four rows is more than any of them need.
 MAX_HEADER = 4
 
-# Scope ids are uuids: noise in an embedding and in the model's context. Name and section are not.
-HIDDEN = ["team_id", "project_id"]
+HIDDEN = ["team_id", "project_id", "attempt"]
 
 
 def build(
@@ -39,6 +38,7 @@ def build(
     project_id: uuid.UUID,
     document_id: uuid.UUID,
     document_name: str,
+    attempt: int = 0,
 ) -> list[BaseNode]:
     """Cut a document into nodes, each tagged with where it came from."""
     # The id is LlamaIndex's ref_doc_id, which is how the store forgets one document.
@@ -49,6 +49,7 @@ def build(
             "team_id": str(team_id),
             "project_id": str(project_id),
             "document_name": document_name,
+            "attempt": attempt,
         },
     )
     nodes: list[BaseNode] = []

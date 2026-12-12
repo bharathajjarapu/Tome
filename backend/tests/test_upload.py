@@ -1,11 +1,16 @@
+import uuid
 from collections.abc import Callable
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tests.conftest import Account
+from tome.core.config import settings
 from tome.models import Document, IngestionJob, State
+from tome.services import documents
 
 
 def upload(client: TestClient, account: Account, projectid: str, name: str, data: bytes):
@@ -36,6 +41,13 @@ def test_upload_queues_a_job(client: TestClient, signup: Callable[..., Account],
     assert job.state is State.uploaded
 
 
+def test_rollback(db: Session) -> None:
+    before = set(settings.upload_dir.iterdir())
+    with pytest.raises(IntegrityError):
+        documents.create(db, uuid.uuid4(), "notes.txt", b"missing project")
+    assert set(settings.upload_dir.iterdir()) == before
+
+
 def test_unsupported_type_rejected(client: TestClient, signup: Callable[..., Account], db: Session):
     account = signup()
     projectid = make_project(client, account)
@@ -45,8 +57,6 @@ def test_unsupported_type_rejected(client: TestClient, signup: Callable[..., Acc
 
 
 def test_oversized_file_rejected(client: TestClient, signup: Callable[..., Account], db: Session):
-    from tome.core.config import settings
-
     account = signup()
     projectid = make_project(client, account)
     big = b"x" * (settings.max_upload_bytes + 1)

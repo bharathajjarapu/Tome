@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import cache
 
 from llama_index.core import VectorStoreIndex
@@ -77,9 +77,11 @@ def index() -> VectorStoreIndex:
     return VectorStoreIndex.from_vector_store(store(), embed_model=embedding())
 
 
-def add(nodes: Sequence[BaseNode]) -> int:
-    """Index passages a slice at a time. Re-indexing a document means forgetting it first."""
+def add(nodes: Sequence[BaseNode], heartbeat: Callable[[], None] | None = None) -> int:
+    """Renew the worker claim before each batch."""
     for start in range(0, len(nodes), BATCH):
+        if heartbeat:
+            heartbeat()
         index().insert_nodes(list(nodes[start : start + BATCH]))
         log.info("indexed %d/%d nodes", min(start + BATCH, len(nodes)), len(nodes))
     return len(nodes)
@@ -105,22 +107,22 @@ def retriever(team_id: uuid.UUID, project_id: uuid.UUID) -> VectorIndexRetriever
     )
 
 
-def forget(document_id: uuid.UUID) -> None:
-    """Drop every node of one document. Re-indexing calls this first."""
+def _document(document_id: uuid.UUID, attempt: int | None = None) -> models.Filter:
+    """Match a document, optionally excluding newer attempts."""
+    match = models.MatchValue(value=str(document_id))
+    scope = models.Filter(must=[models.FieldCondition(key="ref_doc_id", match=match)])
+    if attempt is not None:
+        scope.must_not = [models.FieldCondition(key="attempt", range=models.Range(gt=attempt))]
+    return scope
+
+
+def forget(document_id: uuid.UUID, attempt: int | None = None) -> None:
+    """Delete chunks up to the given attempt."""
     if client().collection_exists(COLLECTION):
-        store().delete(ref_doc_id=str(document_id))
+        client().delete(COLLECTION, points_selector=_document(document_id, attempt), wait=True)
 
 
 def count(document_id: uuid.UUID) -> int:
     if not client().collection_exists(COLLECTION):
         return 0
-    return client().count(
-        COLLECTION,
-        count_filter=models.Filter(
-            must=[
-                models.FieldCondition(
-                    key="ref_doc_id", match=models.MatchValue(value=str(document_id))
-                )
-            ]
-        ),
-    ).count
+    return client().count(COLLECTION, count_filter=_document(document_id)).count

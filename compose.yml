@@ -36,7 +36,7 @@ services:
       retries: 10
 
   qdrant:
-    image: docker.io/qdrant/qdrant:v1.12.4
+    image: docker.io/qdrant/qdrant:v1.19.0
     ports:
       - "127.0.0.1:6333:6333"
     volumes:

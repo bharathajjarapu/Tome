@@ -4,15 +4,18 @@ import json
 import logging
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from itertools import takewhile
 
 from llama_index.core.base.llms.types import ChatMessage
 from llama_index.core.schema import NodeWithScore
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, delete, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from tome.core.config import settings
 from tome.core.db import SessionLocal
-from tome.models import Citation, Conversation, Message, Role
+from tome.models import Answer, Citation, Conversation, Message, Role
 from tome.rag.chat import engine
 from tome.services import chat
 
@@ -37,18 +40,31 @@ def find(
     return message
 
 
-def answered(db: Session, question: Message) -> bool:
-    """True when the next message in the thread is already this question's answer."""
-    after = db.scalars(
-        select(Message.role)
-        .where(
-            Message.conversation_id == question.conversation_id,
-            Message.created_at > question.created_at,
+def claim(db: Session, question: uuid.UUID) -> Answer | None:
+    """Reserve one stream per question, replacing abandoned claims."""
+    cutoff = datetime.now(UTC) - timedelta(minutes=settings.stale_minutes)
+    db.execute(
+        delete(Answer).where(
+            Answer.question_id == question, Answer.reply_id.is_(None), Answer.claimed_at < cutoff
         )
-        .order_by(Message.created_at, Message.id)
-        .limit(1)
-    ).first()
-    return after == Role.assistant
+    )
+    pending = Answer(question_id=question)
+    db.add(pending)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return None
+    return pending
+
+
+def _owned(pending: Answer) -> ColumnElement[bool]:
+    """Match only the reservation held by this stream."""
+    return and_(
+        Answer.question_id == pending.question_id,
+        Answer.claimed_at == pending.claimed_at,
+        Answer.reply_id.is_(None),
+    )
 
 
 def history(db: Session, conversationid: uuid.UUID, messageid: uuid.UUID) -> list[ChatMessage]:
@@ -58,38 +74,49 @@ def history(db: Session, conversationid: uuid.UUID, messageid: uuid.UUID) -> lis
 
 
 def events(
-    question: str,
+    question: Message,
     teamid: uuid.UUID,
     projectid: uuid.UUID,
-    conversationid: uuid.UUID,
-    messageid: uuid.UUID,
+    pending: Answer,
     thread: list[ChatMessage],
 ) -> Iterator[str]:
-    """message_start, then tokens, then one citation per source, then message_end."""
-    yield frame("message_start", {"message_id": str(messageid)})
+    """Stream one answer and release unfinished claims on cancellation or failure."""
+    stored = None
     try:
-        response = engine(teamid, projectid, thread).stream_chat(question)
+        yield frame("message_start", {"message_id": str(question.id)})
+        response = engine(teamid, projectid, thread).stream_chat(question.content)
         answer = ""
         for token in response.response_gen:
             answer += token
             yield frame("token", {"text": token})
-        # Retrieval already happened, so the sources are known before the first token.
         sources = response.source_nodes
         for node in sources:
             yield frame("citation", citation(node))
-        stored = persist(conversationid, answer, sources)
+        stored = persist(pending, question.conversation_id, answer, sources)
         yield frame("message_end", {"message_id": str(stored)})
     except Exception:
-        log.exception("streaming failed for message %s", messageid)
+        log.exception("streaming failed for message %s", question.id)
         yield frame("error", {"detail": "The answer could not be generated"})
+    finally:
+        if stored is None:
+            with SessionLocal.begin() as db:
+                db.execute(delete(Answer).where(_owned(pending)))
 
 
-def persist(conversationid: uuid.UUID, answer: str, sources: list[NodeWithScore]) -> uuid.UUID:
-    """Store the finished answer and one citation row per source."""
+def persist(
+    pending: Answer, conversationid: uuid.UUID, answer: str, sources: list[NodeWithScore]
+) -> uuid.UUID:
+    """Save the reply and sources only while this stream owns the claim."""
     with SessionLocal() as db:
         message = Message(conversation_id=conversationid, role=Role.assistant, content=answer)
         db.add(message)
         db.flush()
+        db.execute(
+            update(Answer)
+            .where(_owned(pending))
+            .values(reply_id=message.id)
+            .returning(Answer.question_id)
+        ).one()
         db.add_all(
             Citation(
                 message_id=message.id,

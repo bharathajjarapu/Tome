@@ -1,39 +1,31 @@
 import json
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from tests.conftest import ANSWER, Account
 from tests.test_chat import ask
 from tests.test_upload import make_project, upload
-from tome.ingestion.nodes import build
-from tome.models import Citation, Message, Role
+from tome.core.config import settings
+from tome.models import Answer, Citation, Message, Role
 from tome.rag import chat as ragchat
-from tome.rag import store
 from tome.services import answer
+from tome.worker import tick
 
 DOC = "# Retention\n\nArchived logs are kept for ninety days, then deleted.\n"
 
 
-
 def seed(client: TestClient, account: Account) -> str:
-    """A project holding one indexed document, without running the worker."""
+    """Index one document in a new project."""
     projectid = make_project(client, account)
-    project = client.get(f"/projects/{projectid}", headers=account.headers).json()
-    documentid = upload(client, account, projectid, "handbook.md", DOC.encode()).json()["id"]
-    store.add(
-        build(
-            DOC,
-            team_id=uuid.UUID(project["team_id"]),
-            project_id=uuid.UUID(projectid),
-            document_id=uuid.UUID(documentid),
-            document_name="handbook.md",
-        )
-    )
+    upload(client, account, projectid, "handbook.md", DOC.encode())
+    assert tick()
     return projectid
 
 
@@ -94,7 +86,7 @@ def test_citations_carry_their_source(
 
 
 def test_a_generation_failure_ends_with_an_error_event(
-    client: TestClient, signup: Callable[..., Account], monkeypatch: pytest.MonkeyPatch
+    client: TestClient, signup: Callable[..., Account], monkeypatch: pytest.MonkeyPatch, db: Session
 ) -> None:
     def boom() -> object:
         raise RuntimeError("upstream is down")
@@ -105,6 +97,7 @@ def test_a_generation_failure_ends_with_an_error_event(
 
     assert events(body) == ["message_start", "error"]
     assert "upstream" not in body
+    assert db.scalar(select(Answer)) is None
 
 
 def test_another_users_message_is_not_found(
@@ -204,6 +197,41 @@ def test_history_stops_at_the_question_being_answered(
     assert thread == []
 
 
+def test_pending(
+    client: TestClient, signup: Callable[..., Account], db: Session
+) -> None:
+    account = signup()
+    project = make_project(client, account)
+    posted = ask(client, account, project, "Question")
+    assert answer.claim(db, uuid.UUID(posted["message_id"])) is not None
+    response = client.get(
+        f"/projects/{project}/chat/stream",
+        params={"message_id": posted["message_id"]},
+        headers=account.headers,
+    )
+    assert response.status_code == 409
+
+
+def test_replacement(
+    client: TestClient, signup: Callable[..., Account], db: Session
+) -> None:
+    account = signup()
+    posted = ask(client, account, make_project(client, account), "Question")
+    question = uuid.UUID(posted["message_id"])
+    thread = uuid.UUID(posted["conversation_id"])
+    stale = answer.claim(db, question)
+    assert stale is not None
+    db.expunge(stale)
+    past = datetime.now(UTC) - timedelta(minutes=settings.stale_minutes + 1)
+    db.execute(update(Answer).where(Answer.question_id == question).values(claimed_at=past))
+    pending = answer.claim(db, question)
+    assert pending is not None
+    with pytest.raises(NoResultFound):
+        answer.persist(stale, thread, "Late", [])
+    reply = answer.persist(pending, thread, "Current", [])
+    assert db.scalars(select(Message.id).where(Message.role == Role.assistant)).all() == [reply]
+
+
 def test_a_question_is_answered_once(
     client: TestClient, signup: Callable[..., Account], fakellm: list[str]
 ) -> None:
@@ -213,5 +241,6 @@ def test_a_question_is_answered_once(
     url = f"/projects/{projectid}/chat/stream"
     params = {"message_id": posted["message_id"]}
 
-    client.get(url, params=params, headers=account.headers)
+    ask(client, account, projectid, "Another question", conversation_id=posted["conversation_id"])
+    assert client.get(url, params=params, headers=account.headers).status_code == 200
     assert client.get(url, params=params, headers=account.headers).status_code == 409

@@ -1,11 +1,12 @@
 from collections.abc import Callable
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from tests.conftest import Account
 from tests.test_chat import ask
 from tests.test_stream import seed
-from tome.models import Role
+from tome.models import Membership, Role
 
 QUESTION = "How long are logs kept?"
 
@@ -44,6 +45,20 @@ def test_another_teams_conversation_is_not_found(
 
     got = client.get(f"/conversations/{conversationid}", headers=stranger.headers)
     assert got.status_code == 404
+
+
+def test_privacy(
+    client: TestClient, signup: Callable[..., Account], db: Session
+) -> None:
+    owner = signup()
+    member = signup("member@example.com")
+    db.add(Membership(team_id=owner.team.id, user_id=member.user.id))
+    db.commit()
+    project = client.post("/projects", json={"name": "Docs"}, headers=owner.headers).json()
+    thread = ask(client, owner, project["id"], "Private")
+    assert client.get(f"/projects/{project['id']}", headers=member.headers).status_code == 200
+    path = f"/conversations/{thread['conversation_id']}"
+    assert client.get(path, headers=member.headers).status_code == 404
 
 
 def test_an_unknown_conversation_is_not_found(

@@ -87,7 +87,11 @@ def conversation_access(
     conversation_id: Annotated[uuid.UUID, Path()],
 ) -> Conversation:
     conversation = db.get(Conversation, conversation_id)
-    if conversation is None or not _in_project(db, user, conversation.project_id):
+    if (
+        conversation is None
+        or conversation.user_id != user.id
+        or not _in_project(db, user, conversation.project_id)
+    ):
         raise _missing("Conversation")
     return conversation
 
