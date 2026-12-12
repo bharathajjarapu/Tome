@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Callable
+from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
@@ -44,7 +45,7 @@ def test_upload_queues_a_job(client: TestClient, signup: Callable[..., Account],
 def test_rollback(db: Session) -> None:
     before = set(settings.upload_dir.iterdir())
     with pytest.raises(IntegrityError):
-        documents.create(db, uuid.uuid4(), "notes.txt", b"missing project")
+        documents.create(db, uuid.uuid4(), "notes.txt", BytesIO(b"missing project"))
     assert set(settings.upload_dir.iterdir()) == before
 
 

@@ -27,6 +27,7 @@ export function useChat(
       const controller = new AbortController()
       inflight.current = controller
       let thread = conversationid
+      let paint: number | undefined
       try {
         const started = await post<Schemas["ChatOut"]>(`/projects/${projectid}/chat`, {
           question,
@@ -53,10 +54,15 @@ export function useChat(
             saved = (data as { message_id: string }).message_id
             reply = { ...reply, id: saved }
           }
-          setPending([prompt, reply])
+          // Coalesce bursts of tokens and citations into one update per display frame.
+          paint ??= requestAnimationFrame(() => {
+            paint = undefined
+            setPending([prompt, reply])
+          })
         }
         if (!saved) throw new Error("The answer ended before it was finished")
 
+        setPending([prompt, reply])
         client.setQueryData<Conversation>(["conversation", thread], (current) => ({
           id: started.conversation_id,
           project_id: projectid,
@@ -71,6 +77,8 @@ export function useChat(
         if (thread) client.invalidateQueries({ queryKey: ["conversation", thread] })
         client.invalidateQueries({ queryKey: ["conversations", projectid] })
         setPending([])
+      } finally {
+        if (paint !== undefined) cancelAnimationFrame(paint)
       }
     },
     [client, conversationid, onstarted, projectid],

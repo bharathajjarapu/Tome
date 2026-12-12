@@ -69,12 +69,15 @@ def test_the_event_order_is_fixed(
 
 
 def test_deltas(
-    client: TestClient, signup: Callable[..., Account], fakellm: list[str]
+    client: TestClient, signup: Callable[..., Account], fakellm: list[str], caplog
 ) -> None:
     """Preserve provider boundaries, including a marker split between two chunks."""
     account = signup()
-    body = stream(client, account, seed(client, account), "How long are logs kept?")
+    with caplog.at_level("INFO", logger=answer.log.name):
+        body = stream(client, account, seed(client, account), "How long are logs kept?")
     assert [json.loads(frame)["text"] for frame in data(body, "token")] == ANSWER
+    assert caplog.text.count("first_token_ms=") == 1
+    assert "How long are logs kept?" not in caplog.text
 
 
 def test_refinement(
@@ -214,10 +217,32 @@ def test_history_stops_at_the_question_being_answered(
     first = ask(client, account, projectid, "How long are logs kept?")
     ask(client, account, projectid, "And after that?", conversation_id=first["conversation_id"])
 
-    thread = answer.history(
-        db, uuid.UUID(first["conversation_id"]), uuid.UUID(first["message_id"])
-    )
-    assert thread == []
+    question = db.get(Message, uuid.UUID(first["message_id"]))
+    assert answer.history(db, question) == []
+
+
+def test_recent(
+    client: TestClient, signup: Callable[..., Account], db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bound the model context while preserving order at equal timestamps."""
+    monkeypatch.setattr(settings, "history_limit", 2)
+    owner = signup()
+    posted = ask(client, owner, make_project(client, owner), "Old")
+    thread = uuid.UUID(posted["conversation_id"])
+    stamp = datetime.now(UTC)
+    rows = [
+        Message(
+            id=uuid.UUID(int=index),
+            conversation_id=thread,
+            role=Role.user,
+            content=text,
+            created_at=stamp,
+        )
+        for index, text in enumerate(["First", "Second", "Now", "Later"], 1)
+    ]
+    db.add_all(rows)
+    db.flush()
+    assert [item.content for item in answer.history(db, rows[2])] == ["First", "Second"]
 
 
 def test_pending(

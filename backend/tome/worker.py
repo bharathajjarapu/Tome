@@ -14,6 +14,7 @@ from tome.ingestion.nodes import build
 from tome.ingestion.parse import ParseError, parse
 from tome.models import Document, IngestionJob, Project, State
 from tome.rag import store
+from tome.services import documents
 
 log = logging.getLogger(__name__)
 
@@ -133,7 +134,14 @@ def run() -> None:
     """Poll for new uploads."""
     setup_logging()
     log.info("worker started")
+    cleanup = 0.0
     while True:
+        if time.monotonic() >= cleanup:
+            cleanup = time.monotonic() + 60
+            try:
+                documents.retry()
+            except Exception:
+                log.exception("cleanup poll failed")
         if not tick():
             time.sleep(settings.poll_seconds)
 

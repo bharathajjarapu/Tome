@@ -1,10 +1,15 @@
 import uuid
 from collections import defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, select
 from sqlalchemy.orm import Session
 
 from tome.models import Citation, Conversation, Message, Role
+
+
+def owned(projectid: uuid.UUID, userid: uuid.UUID) -> ColumnElement[bool]:
+    """Scope conversations to their project and owner."""
+    return and_(Conversation.project_id == projectid, Conversation.user_id == userid)
 
 
 def ask(
@@ -26,9 +31,10 @@ def _conversation(
     db: Session, projectid: uuid.UUID, userid: uuid.UUID, conversationid: uuid.UUID | None
 ) -> Conversation:
     if conversationid is not None:
-        existing = db.get(Conversation, conversationid)
-        # A conversation from another project or another user is treated as absent.
-        if existing is not None and existing.project_id == projectid and existing.user_id == userid:
+        existing = db.scalar(
+            select(Conversation).where(Conversation.id == conversationid, owned(projectid, userid))
+        )
+        if existing is not None:
             return existing
     conversation = Conversation(project_id=projectid, user_id=userid)
     db.add(conversation)
@@ -68,7 +74,7 @@ def listfor(
     )
     rows = db.execute(
         select(Conversation, opening)
-        .where(Conversation.project_id == projectid, Conversation.user_id == userid)
+        .where(owned(projectid, userid))
         .order_by(Conversation.created_at.desc())
     ).all()
     return [(conversation, question) for conversation, question in rows if question is not None]

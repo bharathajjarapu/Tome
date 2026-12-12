@@ -118,6 +118,11 @@ def test_privacy(
     assert client.get(f"/projects/{project['id']}", headers=member.headers).status_code == 200
     path = f"/conversations/{thread['conversation_id']}"
     assert client.get(path, headers=member.headers).status_code == 404
+    endpoint = f"/projects/{project['id']}/chat/stream"
+    params = {"message_id": thread["message_id"]}
+    assert client.get(endpoint, params=params, headers=member.headers).status_code == 404
+    other = ask(client, member, project["id"], "Hi", conversation_id=thread["conversation_id"])
+    assert other["conversation_id"] != thread["conversation_id"]
 
 
 def test_an_unknown_conversation_is_not_found(

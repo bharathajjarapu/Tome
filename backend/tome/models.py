@@ -102,10 +102,20 @@ class Document(Base):
     version: Mapped[int] = mapped_column(default=1)
     filename: Mapped[str] = mapped_column(String(500))
     storage_key: Mapped[str] = mapped_column(String(200))
-    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    sha256: Mapped[str] = mapped_column(String(64))
     state: Mapped[State] = state_col()
     error: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = created()
+
+
+class Cleanup(Base):
+    """Keep the storage references until deletion succeeds in both stores."""
+
+    __tablename__ = "cleanup"
+
+    document_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    storage_key: Mapped[str] = mapped_column(String(200))
+    retry_at: Mapped[datetime] = created()
 
 
 class IngestionJob(Base):
@@ -133,9 +143,12 @@ class Conversation(Base):
 
 class Message(Base):
     __tablename__ = "messages"
+    __table_args__ = (Index("ix_history", "conversation_id", "created_at", "id"),)
 
     id: Mapped[uuid.UUID] = pk()
-    conversation_id: Mapped[uuid.UUID] = fk("conversations.id")
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE")
+    )
     role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False, length=16))
     content: Mapped[str] = mapped_column(Text, default="")
     helpful: Mapped[bool | None]

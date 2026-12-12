@@ -5,11 +5,11 @@ import logging
 import uuid
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
-from itertools import takewhile
+from time import perf_counter
 
 from llama_index.core.base.llms.types import ChatMessage
 from llama_index.core.schema import NodeWithScore
-from sqlalchemy import ColumnElement, and_, delete, update
+from sqlalchemy import ColumnElement, and_, delete, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -30,15 +30,11 @@ def find(
     db: Session, projectid: uuid.UUID, userid: uuid.UUID, messageid: uuid.UUID
 ) -> Message | None:
     """The question to answer, or None when it is not this user's to see."""
-    message = db.get(Message, messageid)
-    if message is None or message.role != Role.user:
-        return None
-    conversation = db.get(Conversation, message.conversation_id)
-    if conversation is None:
-        return None
-    if conversation.project_id != projectid or conversation.user_id != userid:
-        return None
-    return message
+    return db.scalar(
+        select(Message)
+        .join(Conversation)
+        .where(Message.id == messageid, Message.role == Role.user, chat.owned(projectid, userid))
+    )
 
 
 def claim(db: Session, question: uuid.UUID) -> Answer | None:
@@ -83,10 +79,18 @@ def _renew(pending: Answer) -> None:
     pending.claimed_at = now
 
 
-def history(db: Session, conversationid: uuid.UUID, messageid: uuid.UUID) -> list[ChatMessage]:
-    """Everything said before this question, in the shape the chat engine wants."""
-    before = takewhile(lambda row: row[0].id != messageid, chat.history(db, conversationid))
-    return [ChatMessage(role=message.role.value, content=message.content) for message, _ in before]
+def history(db: Session, question: Message) -> list[ChatMessage]:
+    """Fetch only recent text preceding this question, using the thread's tie-break order."""
+    rows = db.execute(
+        select(Message.role, Message.content)
+        .where(
+            Message.conversation_id == question.conversation_id,
+            tuple_(Message.created_at, Message.id) < (question.created_at, question.id),
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(settings.history_limit)
+    ).all()
+    return [ChatMessage(role=role.value, content=text) for role, text in reversed(rows)]
 
 
 def events(
@@ -101,7 +105,9 @@ def events(
     try:
         reply = uuid.uuid4()
         yield frame("message_start", {"message_id": str(question.id), "reply_id": str(reply)})
+        start = perf_counter()
         response = stream(teamid, projectid, thread, question.content)
+        ready = perf_counter()
         sources = []
         for hit in response.source_nodes:
             source = citation(hit)
@@ -114,6 +120,14 @@ def events(
             _renew(pending)
             if not token:
                 continue
+            if not answer:
+                log.info(
+                    "answer %s prepare_ms=%.0f first_token_ms=%.0f sources=%d",
+                    question.id,
+                    (ready - start) * 1000,
+                    (perf_counter() - start) * 1000,
+                    len(sources),
+                )
             answer += token
             yield frame("token", {"text": token})
         stored = persist(pending, question.conversation_id, answer, sources, reply)

@@ -71,8 +71,9 @@ flowchart LR
   LLM --> Stream
 ```
 
-Both searches take the top 30 from the latest indexed versions in the project. Fusion blends
-the results and the reranker keeps up to six passages. Tome asks the model to cite each claim
+Both searches take the top 30 from the latest indexed versions in the project. After fusion,
+Tome rescores up to 12 candidates when more than six remain. It sends up to six passages
+to the model and asks it to cite each claim
 with a marker such as `【1】`. Open a marker to read the indexed text or use **Inspect retrieval**
 to compare the selected passages. Scores describe relevance. Checking whether a passage actually
 supports a claim still takes judgment.
@@ -84,7 +85,7 @@ remaining ready version searchable.
 
 ## Evaluation
 
-[Reproduce the benchmarks](backend/README.md#evaluation) · [View the run and per-query results](https://github.com/bharathajjarapu/Tome/actions/runs/49021131030)
+[Reproduce the benchmarks](backend/README.md#evaluation) · [View the run and per-query results](https://github.com/bharathajjarapu/Tome/actions/runs/49022769861)
 
 Each method gets six passage slots. A hit means at least one labeled passage for the three
 research papers, or one relevant abstract for the 845-abstract SciFact subset. The timings
@@ -92,21 +93,24 @@ come from separate GitHub Actions CPU runners after warm-up. They exclude genera
 
 | Corpus | Method | Hits | Precision@6 | Recall@6 | MRR@6 | nDCG@6 | p95 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Papers | BM25 | 15/18 | 22.2% | 69.4% | 0.618 | 0.598 | 14 ms |
-| Papers | Dense | 15/18 | 18.5% | 65.3% | 0.604 | 0.561 | 57 ms |
-| Papers | Hybrid | 16/18 | 22.2% | 76.4% | 0.687 | 0.657 | 66 ms |
-| Papers | Hybrid + reranker | 18/18 | 25.0% | 84.3% | 0.766 | 0.730 | 2,238 ms |
-| SciFact | BM25 | 47/50 | 17.7% | 91.7% | 0.857 | 0.860 | 32 ms |
-| SciFact | Dense | 46/50 | 18.3% | 91.6% | 0.832 | 0.849 | 69 ms |
-| SciFact | Hybrid | 48/50 | 19.0% | 95.6% | 0.895 | 0.905 | 178 ms |
-| SciFact | Hybrid + reranker | 47/50 | 18.7% | 93.6% | 0.861 | 0.875 | 1,728 ms |
+| Papers | BM25 | 15/18 | 22.2% | 69.4% | 0.618 | 0.598 | 7 ms |
+| Papers | Dense | 15/18 | 17.6% | 62.5% | 0.630 | 0.553 | 22 ms |
+| Papers | Hybrid | 17/18 | 23.1% | 79.2% | 0.696 | 0.665 | 26 ms |
+| Papers | Rerank 30 | 18/18 | 25.0% | 84.3% | 0.766 | 0.730 | 1,301 ms |
+| Papers | Rerank 12 | 18/18 | 25.9% | 86.1% | 0.770 | 0.742 | 552 ms |
+| SciFact | BM25 | 47/50 | 17.7% | 91.7% | 0.857 | 0.860 | 25 ms |
+| SciFact | Dense | 46/50 | 18.3% | 91.6% | 0.832 | 0.849 | 50 ms |
+| SciFact | Hybrid | 48/50 | 19.0% | 95.6% | 0.895 | 0.905 | 126 ms |
+| SciFact | Rerank 30 | 47/50 | 18.7% | 93.6% | 0.861 | 0.875 | 1,387 ms |
+| SciFact | Rerank 12 | 47/50 | 18.7% | 93.6% | 0.864 | 0.877 | 602 ms |
 
-Reranking recovered evidence for two questions about BERT's training data and RAG's retriever.
-On SciFact it pushed one relevant abstract out of the top six. Hybrid alone had the best
-recall on that subset and was faster on both. Tome keeps reranking enabled by default.
+Scoring 12 candidates kept the same hit counts as scoring 30 and cut p95 retrieval time
+by 58% on the papers and 57% on SciFact. Hybrid search alone found one more relevant
+abstract on SciFact. Results reflect this run on these small datasets.
 
-The [live evaluation](backend/README.md#answers) ran 20 questions from one reserved edition
-of a 200-case synthetic set. The editions share templates. A privately configured model gave
+The [earlier live evaluation](backend/README.md#answers) used the 30-candidate configuration.
+It ran 20 questions from one reserved edition of a 200-case synthetic set. The editions
+share templates. A privately configured model gave
 **16/17 exact answers**, correctly declined **3/3** unanswerable questions and made no false
 refusals. **18/19** citations accompanied exact values in the expected passages. The one miss
 cited the right passage and said “After 21 minutes without resolution” instead of “21 minutes”.

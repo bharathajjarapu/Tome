@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, UploadFile, status
 from sqlalchemy import select
 
+from tome import storage
 from tome.core.config import settings
 from tome.core.db import Db
 from tome.core.deps import AccessibleDocument, AccessibleProject
@@ -33,16 +34,15 @@ def upload(
     if file.size is not None and file.size > settings.max_upload_bytes:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File is too large")
 
-    data = file.file.read(settings.max_upload_bytes + 1)
-    if len(data) > settings.max_upload_bytes:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File is too large")
-
     parent = None
     if previous is not None:
         parent = db.get(Document, previous)
         if parent is None or parent.project_id != project.id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
-    doc = documents.create(db, project.id, filename, data, parent)
+    try:
+        doc = documents.create(db, project.id, filename, file.file, parent)
+    except storage.TooLarge as exc:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File is too large") from exc
     return DocumentOut.model_validate(doc)
 
 

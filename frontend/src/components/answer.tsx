@@ -1,4 +1,4 @@
-import { Children, useMemo, type ComponentProps, type ReactNode } from "react"
+import { Children, memo, useMemo, type ComponentProps, type ReactNode } from "react"
 import { ThumbsDown, ThumbsUp } from "lucide-react"
 import { Streamdown } from "streamdown"
 
@@ -19,7 +19,7 @@ function title(source: Source, names: Map<string, string>) {
 }
 
 /** Show every retrieved passage, including those the model did not cite. */
-export function Sources({ sources, names, content }: Evidence & { content: string }) {
+export const Sources = memo(function Sources({ sources, names, content }: Evidence & { content: string }) {
   if (!sources.length) return null
   return (
     <Collapsible>
@@ -55,7 +55,7 @@ export function Sources({ sources, names, content }: Evidence & { content: strin
       </CollapsibleContent>
     </Collapsible>
   )
-}
+})
 
 /** Resolve markers against this reply's sources without rewriting Markdown or code. */
 function renderers(names: Map<string, string>, sources: Source[]): ComponentProps<typeof Streamdown>["components"] {
@@ -99,14 +99,14 @@ function renderers(names: Map<string, string>, sources: Source[]): ComponentProp
 }
 
 /** Keep an open preview mounted while more tokens arrive. */
-export function Answer({ content, names, sources }: Evidence & { content: string }) {
+export const Answer = memo(function Answer({ content, names, sources }: Evidence & { content: string }) {
   const components = useMemo(() => renderers(names, sources), [names, sources])
   return (
     <Streamdown mode="streaming" className="space-y-3" components={components}>
       {content}
     </Streamdown>
   )
-}
+})
 
 /** Click the selected rating again to clear it. */
 export function Feedback({ thread, reply }: { thread: string; reply: Message }) {

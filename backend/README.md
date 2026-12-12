@@ -35,7 +35,7 @@ flowchart LR
   Embed --> Qdrant
 ```
 
-- **Upload** stores the file and queues an `IngestionJob`, then returns. No parsing in the request.
+- **Upload** copies the spooled file in 1 MiB blocks, hashes it and queues an `IngestionJob`.
 - **Worker** claims jobs with `FOR UPDATE SKIP LOCKED`, so several can run side by side.
 - **Parse** turns binaries into Markdown through AnyDoc; text files are decoded directly.
 - **Chunk** splits by heading, then into 512-token sentence windows. Tables split by row and repeat
@@ -44,6 +44,9 @@ flowchart LR
 - A failure drops the document's chunks and retries up to `MAX_ATTEMPTS`, then marks it `failed`.
 - Workers renew claims before each batch. After `STALE_MINUTES` without progress another worker
   can retry. Chat checks each candidate against the completed attempt before reranking.
+- **Delete** removes the document and records a cleanup task in one database transaction.
+  File and vector deletion run after commit. The worker retries up to ten pending deletions
+  per minute. A 204 confirms removal from the project. Physical cleanup can still be pending.
 
 ### Retrieval
 
@@ -64,11 +67,14 @@ flowchart LR
 | Dense | `nomic-embed-text-v1.5-Q`, 768 dims, 8k context, int8 |
 | Sparse | `Qdrant/bm25`, exact terms such as codes and names |
 | Fusion | Relative score fusion, equal weight, top 30 from each |
-| Rerank | `ms-marco-MiniLM-L-6-v2` cross-encoder, keeps 6 |
+| Rerank | `ms-marco-MiniLM-L-6-v2` scores the first 12 fused candidates and keeps 6 |
 | LLM | Answers from the numbered passages only, cites them, refuses when they fall short |
 
 Every query filters on `team_id` and `project_id`, both indexed in Qdrant. `rag/store.py` holds the
 only retriever and requires both ids, so an unscoped search cannot be built.
+When all candidates fit, Tome preserves search order and skips the cross-encoder.
+Set `RERANK_LIMIT=30` to rescore the full default pool. The shortlist always includes
+at least `RERANK_TOP_N` candidates when available.
 
 ### Versions and evidence
 
@@ -78,7 +84,7 @@ only retriever and requires both ids, so an unscoped search cannot be built.
 - `GET /documents/{document_id}/preview?position=1` returns one passage in reading order.
   Use `?chunk={chunk_id}` for an exact citation. Older indexes lack positions, so they offer
   a sample or a specific cited passage. Upload a new version to enable ordered browsing.
-- Each selected passage keeps its original search rank, final number and raw reranker score.
+- Each selected passage keeps its search rank, final number and score when reranked.
   The model receives the numbered passages. A marker indicates a reference and does not
   establish that the claim is true.
 - `PUT /conversations/{conversation_id}/messages/{message_id}/feedback` accepts
@@ -94,6 +100,9 @@ once the stream ends. Failures send one `error` event with a generic message; de
 Only the owner can read a conversation. A pending or completed answer returns 409 on retry.
 Failed streams release their claim. Active streams renew it as tokens arrive. After a crash,
 the claim expires after `ANSWER_MINUTES` (default 5), independently of ingestion retries.
+The model receives up to `HISTORY_LIMIT` prior messages (default 20). The UI retains the
+full history. Timing logs record milliseconds to prepare the stream and to emit the first
+nonempty token, measured from the start of generation after the initial SSE frame.
 
 ## Requirements
 
@@ -245,9 +254,10 @@ See the [results and methodology](../README.md#evaluation).
   than the full benchmark.
 
 Each test builds a separate in-memory Qdrant collection. Each search retrieves up to 30
-candidates. The reranker uses the same hybrid candidates, and all four methods are scored
-at six. Duplicate hits consume slots but earn credit only once. Hit rate counts questions
-with any match. Precision divides matches by six and recall divides by the number of labeled
+candidates. The full and shortlisted rerankers use copies of the same hybrid ranking.
+All five methods are scored at six. Duplicate hits consume slots but earn credit only once.
+Hit rate counts questions with any match. Precision divides matches by six and recall
+divides by the number of labeled
 items. MRR rewards the first match. Binary nDCG rewards ranking all matches near the top.
 Each metric is averaged over queries.
 

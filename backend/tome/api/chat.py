@@ -26,7 +26,7 @@ def stream(
     message = answer.find(db, project.id, user.id, message_id)
     if message is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
-    thread = answer.history(db, message.conversation_id, message.id)
+    thread = answer.history(db, message)
     pending = answer.claim(db, message.id)
     if pending is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Answer in progress or complete")

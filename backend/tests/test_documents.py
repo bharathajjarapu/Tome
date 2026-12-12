@@ -1,5 +1,6 @@
 from collections.abc import Callable
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -7,7 +8,9 @@ from sqlalchemy.orm import Session
 from tests.conftest import Account
 from tests.test_upload import make_project, upload
 from tome import storage
-from tome.models import Document, IngestionJob, State
+from tome.models import Cleanup, Document, IngestionJob, State
+from tome.rag import store
+from tome.services import documents
 from tome.worker import tick
 
 
@@ -51,7 +54,34 @@ def test_delete_removes_file_and_rows(
     db.expunge_all()
     assert db.scalars(select(Document)).all() == []
     assert db.scalars(select(IngestionJob)).all() == []
+    assert db.scalar(select(Cleanup)) is None
     assert not storage.path(key).exists()
+
+
+def test_retry(
+    client: TestClient, signup: Callable[..., Account], db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A vector outage leaves a durable retry and no visible document."""
+    owner = signup()
+    project = make_project(client, owner)
+    upload(client, owner, project, "logs.md", b"Archived logs expire after 90 days.")
+    assert tick()
+    doc = db.scalars(select(Document)).one()
+    assert store.count(doc.id) > 0
+
+    def unavailable(document):
+        """Simulate a vector outage after the database commit."""
+        raise ConnectionError("offline")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "forget", unavailable)
+        assert client.delete(f"/documents/{doc.id}", headers=owner.headers).status_code == 204
+    assert db.scalar(select(Document)) is None
+    assert db.scalar(select(Cleanup.document_id)) == doc.id
+    assert not storage.path(doc.storage_key).exists()
+    documents.retry()
+    assert store.count(doc.id) == 0
+    assert db.scalar(select(Cleanup)) is None
 
 
 def test_reads_are_not_found_across_teams(
