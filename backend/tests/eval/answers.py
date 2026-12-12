@@ -84,9 +84,10 @@ def dataset(name: str) -> tuple[dict[str, str], list[Case]]:
 def grade(case: Case, answer: str, sources: dict[str, str]) -> dict[str, int]:
     """Require exact values in order and pair each marker with the fact on its line."""
     lines = [line.strip() for line in answer.splitlines() if line.strip()]
-    values = [MARKER.sub("", line).strip(" .*`").casefold() for line in lines]
+    trim = " .*`-"
+    values = [MARKER.sub("", line).strip(trim).casefold() for line in lines]
     expected = [value.casefold() for value, _ in case.facts]
-    refused = answer.strip().upper() == "UNKNOWN"
+    refused = answer.strip().strip(trim).upper() == "UNKNOWN"
     correct = values == expected if expected else refused
     cited = supported = 0
     for index, (_, passage) in enumerate(case.facts):

@@ -1,5 +1,6 @@
 """Compare retrieval strategies on the same questions and passage budget."""
 
+import hashlib
 import json
 import math
 import uuid
@@ -10,7 +11,7 @@ from time import perf_counter
 from llama_index.core.schema import NodeWithScore, QueryBundle
 from llama_index.core.vector_stores.types import VectorStoreQueryMode as Mode
 
-from tests.eval.corpus import CACHE
+from tests.eval.corpus import CACHE, SPLITS
 from tome.core.config import settings
 from tome.ingestion.nodes import build
 from tome.rag import store
@@ -80,6 +81,15 @@ def benchmark(
             text, team_id=team, project_id=project, document_id=document, document_name=filename
         )
         assert nodes, f"No passages in {filename}"
+        if passages:
+            split = "".join(
+                f"{node.metadata['position']} {node.metadata['section']} "
+                f"{' '.join(node.get_content().split())}\n"
+                for node in nodes
+            )
+            assert hashlib.sha256(split.encode()).hexdigest() == SPLITS[filename], (
+                f"Recheck passage labels for {filename}"
+            )
         for node in nodes:
             position = node.metadata["position"]
             node.id_ = str(uuid.uuid5(document, str(position)))
@@ -91,6 +101,9 @@ def benchmark(
     cutoff = settings.rerank_top_n
     searches = {key: store.retriever(team, project, mode=mode) for key, mode in MODES.items()}
     reranker = Reranker()
+    # Warm the search paths and lazy cross-encoder before measuring query latency.
+    warmup = questions[0][0]
+    reranker.postprocess_nodes(searches["hybrid"].retrieve(warmup), QueryBundle(warmup))
     rows = []
     print(f"\n{name}: {len(questions)} queries, {len(corpus)} documents, k={cutoff}", flush=True)
     for question, expected in questions:

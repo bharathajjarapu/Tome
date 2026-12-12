@@ -21,6 +21,13 @@ PAPERS = {
     "rag.pdf": ("2005.11401v4", "23e3249e9a1e75418d82efecab0ea8c4d033b89c93742f63208d47ce01f21233"),
 }
 
+# Check the normalized text and headings so a parser update cannot shift labels silently.
+SPLITS = {
+    "attention.pdf": "9347ab1d4421abe6293dfba4a80cd0fb6e787c35aa766e17f492c11c688d4175",
+    "bert.pdf": "9481b7e43d50f25e9fd3b53a8403fb1d8e8ec2e8b2dd0d664ab2d28c1badc3da",
+    "rag.pdf": "5b93acef2c91493ea92cef358f291426b05e0140cb4d49620270379a4750ff6a",
+}
+
 # One-based passage positions in the default 512/50 split, read from the parsed PDFs.
 QUESTIONS = [
     ("What is the scaling factor used in scaled dot-product attention?", {"attention.pdf:13"}),

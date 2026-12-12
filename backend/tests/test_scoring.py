@@ -65,4 +65,6 @@ def test_grading() -> None:
     assert not grade(case, "Blue\n15 minutes\nMore claims", sources)["correct"]
     assert not grade(case, "UNKNOWN", sources)["correct"]
     assert grade(Case("Missing?"), "UNKNOWN", sources)["correct"]
+    assert grade(Case("Missing?"), "**UNKNOWN.**", sources)["correct"]
+    assert grade(case, "- Blue【1】\n- 15 minutes【2】", sources)["supported"] == 2
     assert not grade(Case("Missing?"), "UNKNOWN but 60", sources)["correct"]

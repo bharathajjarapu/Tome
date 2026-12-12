@@ -14,5 +14,6 @@ def test_papers() -> None:
     assert (settings.chunk_size, settings.chunk_overlap) == (512, 50), "Recheck passage labels"
     corpus = {name: parse(data, name) for name, data in fetch().items()}
     results = benchmark("papers", corpus, QUESTIONS, passages=True)
+    assert results["reranked"]["hit"] >= 0.85
     assert results["reranked"]["paper_hit"] >= 0.95
     assert results["reranked"]["paper_mrr"] >= 0.90

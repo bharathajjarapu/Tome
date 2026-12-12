@@ -17,6 +17,7 @@ from tests.eval.answers import FORMAT, NAMES, dataset, grade
 from tests.eval.corpus import CACHE
 from tests.test_upload import make_project, upload
 from tome.core.config import Settings, settings
+from tome.rag import prompts
 from tome.rag.chat import stream
 from tome.rag.llm import llm
 from tome.worker import tick
@@ -33,6 +34,7 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     local = Settings(_env_file=ROOT / ".env.local")
     for field in fields:
         monkeypatch.setattr(settings, field, getattr(local, field))
+    monkeypatch.setattr(prompts, "SYSTEM", prompts.SYSTEM + FORMAT)
     llm.cache_clear()
     try:
         yield
@@ -64,7 +66,7 @@ def test_answers(client: TestClient, signup: Callable[..., Account], provider: N
                 ChatMessage(role="assistant", content=reply),
             ]
         start = perf_counter()
-        response = stream(owner.team.id, uuid.UUID(project), history, case.question + FORMAT)
+        response = stream(owner.team.id, uuid.UUID(project), history, case.question)
         tokens = (token for token in response.response_gen if token)
         first = next(tokens)
         latency = perf_counter() - start
@@ -96,7 +98,7 @@ def test_answers(client: TestClient, signup: Callable[..., Account], provider: N
     print(
         f"Correct refusals {refusals}/{len(missing)}, false refusals {totals['refused'] - refusals}"
     )
-    print(f"Citation precision {totals['valid']}/{totals['markers']}")
+    print(f"Correct citations on exact values {totals['valid']}/{totals['markers']}")
     print(
         f"Supported facts {totals['supported']}/{totals['facts']}, p95 first token {latency:.0f} ms"
     )
