@@ -35,9 +35,11 @@ class Settings(BaseSettings):
     # A job processing longer than this lost its worker and is taken again.
     stale_minutes: PositiveInt = 60
     poll_seconds: PositiveFloat = 0.5
-    # Retrieval: fetch this many candidates, keep this many after reranking.
+    # Fuse the search results, rescore a shortlist and keep the best passages.
     top_k: PositiveInt = 30
+    rerank_limit: PositiveInt = 12
     rerank_top_n: PositiveInt = 6
+    history_limit: PositiveInt = 20
     # Passages pushed through the reranker at once. Batches are padded to their longest
     # passage, so on a small CPU one at a time is measurably faster than a full batch.
     # This is the reranker's batch only: the vector store keeps its own, much larger one.

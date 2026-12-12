@@ -45,8 +45,8 @@ export function Sources({ sources, names, content }: Evidence & { content: strin
               {label && (
                 <p className="tabular-nums">
                   {content.includes(label) ? "Cited" : "Retrieved only"}
-                  {source.rank != null && ` · Search #${source.rank} → Reranked #${source.number}`}
-                  {source.score != null && ` · Score ${source.score.toFixed(2)}`}
+                  {source.rank != null && ` · Search #${source.rank}`}
+                  {source.score != null && ` → Reranked #${source.number} · Score ${source.score.toFixed(2)}`}
                 </p>
               )}
             </figure>

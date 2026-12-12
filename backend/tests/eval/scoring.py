@@ -100,10 +100,10 @@ def benchmark(
 
     cutoff = settings.rerank_top_n
     searches = {key: store.retriever(team, project, mode=mode) for key, mode in MODES.items()}
-    reranker = Reranker()
+    rerankers = {"full": Reranker(limit=settings.top_k), "reranked": Reranker()}
     # Warm the search paths and lazy cross-encoder before measuring query latency.
     warmup = questions[0][0]
-    reranker.postprocess_nodes(searches["hybrid"].retrieve(warmup), QueryBundle(warmup))
+    rerankers["full"].postprocess_nodes(searches["hybrid"].retrieve(warmup), QueryBundle(warmup))
     rows = []
     print(f"\n{name}: {len(questions)} queries, {len(corpus)} documents, k={cutoff}", flush=True)
     for question, expected in questions:
@@ -113,16 +113,20 @@ def benchmark(
             candidates = search.retrieve(question)
             elapsed = perf_counter() - start
             rows.append(result(question, method, expected, candidates, elapsed, passages))
-            if method == "hybrid":
+            if method != "hybrid":
+                continue
+            for label, reranker in rerankers.items():
+                # Both passes must start with unmodified metadata and search ranks.
+                hits = [hit.model_copy(deep=True) for hit in candidates]
                 start = perf_counter()
-                ranked = reranker.postprocess_nodes(candidates, QueryBundle(question))
-                elapsed += perf_counter() - start
-                rows.append(result(question, "reranked", expected, ranked, elapsed, passages))
+                ranked = reranker.postprocess_nodes(hits, QueryBundle(question))
+                duration = elapsed + (perf_counter() - start)
+                rows.append(result(question, label, expected, ranked, duration, passages))
 
     CACHE.mkdir(exist_ok=True)
     (CACHE / f"{name}.json").write_text(json.dumps(rows, indent=2))
     results = {}
-    for method in (*searches, "reranked"):
+    for method in (*searches, *rerankers):
         scores = [row["metrics"] for row in rows if row["method"] == method]
         times = sorted(row["ms"] for row in rows if row["method"] == method)
         summary = {key: mean(row[key] for row in scores) for key in scores[0]}

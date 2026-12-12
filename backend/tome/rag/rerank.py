@@ -22,26 +22,35 @@ class Reranker(BaseNodePostprocessor):
     """Rescore the candidates against the query and keep the best few."""
 
     top_n: int = Field(default_factory=lambda: settings.rerank_top_n)
+    limit: int = Field(default_factory=lambda: settings.rerank_limit)
 
     def _postprocess_nodes(
         self, nodes: list[NodeWithScore], query_bundle: QueryBundle | None = None
     ) -> list[NodeWithScore]:
         if not nodes or query_bundle is None:
             return nodes
-        # The name and section travel with the text, which is what the encoder sees.
-        texts = [node.node.get_content(MetadataMode.EMBED) for node in nodes]
-        scores = encoder().rerank(query_bundle.query_str, texts, batch_size=settings.rerank_batch)
-        ranks = {hit.node.node_id: rank for rank, hit in enumerate(nodes, 1)}
-        for node, score in zip(nodes, scores, strict=True):
-            node.score = float(score)
-        nodes.sort(key=lambda node: node.score or 0.0, reverse=True)
-        selected = nodes[: self.top_n]
-        for number, hit in enumerate(selected, 1):
-            passage = hit.node
-            passage.metadata.update(
-                source=f"【{number}】", number=number, rank=ranks[passage.node_id]
+        shortlist = nodes[: max(self.limit, self.top_n)]
+        ranked = list(enumerate(shortlist, 1))
+        if len(nodes) > self.top_n:
+            texts = [hit.node.get_content(MetadataMode.EMBED) for hit in shortlist]
+            scores = encoder().rerank(
+                query_bundle.query_str, texts, batch_size=settings.rerank_batch
             )
+            for hit, score in zip(shortlist, scores, strict=True):
+                hit.score = float(score)
+            ranked.sort(key=lambda pair: pair[1].score or 0.0, reverse=True)
+        else:
+            # Every passage fits. Keep search order and omit the cross-encoder score.
+            for hit in shortlist:
+                hit.score = None
+        selected = []
+        for number, (rank, hit) in enumerate(ranked[: self.top_n], 1):
+            passage = hit.node
+            passage.metadata.update(source=f"【{number}】", number=number, rank=rank)
             passage.excluded_llm_metadata_keys = [
-                *passage.excluded_llm_metadata_keys, "rank", "number"
+                *passage.excluded_llm_metadata_keys,
+                "rank",
+                "number",
             ]
+            selected.append(hit)
         return selected

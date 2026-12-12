@@ -41,7 +41,7 @@ def test_upload_to_cited_answer(
     assert "fifteen minutes" in cited["snippet"]
     assert "source: 【1】" in fakellm[-1]
     assert cited["number"] == cited["rank"] == 1
-    assert isinstance(cited["score"], float)
+    assert cited["score"] is None
     preview = client.get(
         f"/documents/{documentid}/preview",
         params={"chunk": cited["chunk_id"]},
